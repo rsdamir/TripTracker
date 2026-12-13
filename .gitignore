@@ -30,3 +30,12 @@ server/data/uploads/
 server/.venv/
 server/data/
 .trace-mcp
+
+# Secrets / local env
+.env
+.env.*
+!.env.example
+
+# Build outputs
+*.aab
+.kotlin/

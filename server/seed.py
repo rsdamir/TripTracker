@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Seed demo users + sample Iranian hiking trails (synthetic GPX)."""
+"""Seed demo users + sample Iranian hiking trails (synthetic GPX).
+
+Development only. Refuses to run unless PEAKS_SEED_DEMO=1 and
+PEAKS_DEMO_PASSWORD are set, and never when PEAKS_ENV=production.
+"""
 from __future__ import annotations
 
 import json
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -109,7 +114,13 @@ def make_gpx(title: str, start, end, n: int, elev_start: float, elev_end: float)
 
 
 def main() -> None:
-    config.JWT_SECRET = config.load_or_create_jwt_secret()
+    if os.environ.get("PEAKS_ENV") == "production":
+        raise SystemExit("seed.py must never run in production")
+    if os.environ.get("PEAKS_SEED_DEMO") != "1":
+        raise SystemExit("set PEAKS_SEED_DEMO=1 to seed demo data (development only)")
+    demo_password = os.environ.get("PEAKS_DEMO_PASSWORD", "")
+    if len(demo_password) < 12:
+        raise SystemExit("set PEAKS_DEMO_PASSWORD to at least 12 characters")
     config.ensure_dirs()
     with get_db() as conn:
         init_db(conn)
@@ -124,9 +135,9 @@ def main() -> None:
             uid = new_id()
             conn.execute(
                 "INSERT INTO users (id, username, display_name, password_hash, created_at) VALUES (?,?,?,?,?)",
-                (uid, "demo", "Demo Hiker", hash_password("demo1234"), now_ms()),
+                (uid, "demo", "Demo Hiker", hash_password(demo_password), now_ms()),
             )
-            print("created user demo / demo1234")
+            print("created demo user (password from PEAKS_DEMO_PASSWORD)")
 
         existing = conn.execute("SELECT COUNT(*) AS c FROM trails").fetchone()["c"]
         if existing >= len(SAMPLES):

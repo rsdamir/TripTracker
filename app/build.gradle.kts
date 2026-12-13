@@ -4,6 +4,12 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+ksp {
+    // Exported Room schemas are checked in so migrations can be tested
+    // against the exact schema of every released version.
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android {
     namespace = "com.peaks.tracker"
     compileSdk = 34
@@ -35,8 +41,7 @@ android {
                 .orEmpty()
         }
         // Dedicated community host (Caddy + Let's Encrypt).
-        // Override via env / local.properties for local IP testing:
-        //   PEAKS_API_BASE_URL=http://91.107.154.30:8787/
+        // Override via env / local.properties for local testing.
         val peaksApi = listOf(peaksApiFromEnv, peaksApiFromProp, peaksApiFromLocal)
             .firstOrNull { it.isNotEmpty() }
             ?: "https://peaks.doona.online/"

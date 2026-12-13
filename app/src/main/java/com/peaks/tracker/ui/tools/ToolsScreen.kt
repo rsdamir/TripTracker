@@ -775,7 +775,7 @@ private fun FlashlightPage(
             )
         }
         if (state.flashMode == FlashMode.STROBE) {
-            val hz = (1000.0 / (2.0 * state.strobeHalfMs)).coerceIn(1.0, 20.0)
+            val hz = (1000.0 / (2.0 * state.strobeHalfMs)).coerceIn(1.0, 3.0)
             Text(
                 AppStrings.get(R.string.fmt_strobe_hz, hz),
                 style = MaterialTheme.typography.titleSmall
@@ -783,13 +783,19 @@ private fun FlashlightPage(
             Slider(
                 value = state.strobeHalfMs.toFloat(),
                 onValueChange = { onStrobeHalfMs(it.toLong()) },
-                valueRange = 25f..250f,
+                valueRange = 167f..500f,
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
                 AppStrings.get(R.string.t_bc63fe3c0892),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                AppStrings.get(R.string.strobe_photosensitivity_warning),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
             )
         }
         Text(

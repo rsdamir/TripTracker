@@ -56,12 +56,15 @@ class FlashlightController(
         }
     }
 
-    /** Strobe half-period in ms (on or off). 50 → ~10 Hz, 100 → ~5 Hz. */
-    var strobeHalfMs: Long = 50L
+    /**
+     * Strobe half-period in ms (on or off), capped at 3 Hz for
+     * photosensitivity safety (WCAG flash threshold). 250 ms → 2 Hz.
+     */
+    var strobeHalfMs: Long = 250L
         private set
 
     fun setStrobeHalfMs(ms: Long) {
-        strobeHalfMs = ms.coerceIn(25L, 400L)
+        strobeHalfMs = ms.coerceIn(167L, 500L)
         if (currentMode == FlashMode.STROBE) {
             // Restart pattern with new rate
             stopPattern()
