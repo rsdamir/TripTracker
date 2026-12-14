@@ -51,6 +51,9 @@ class SlidingWindowRateLimiter:
 auth_user_ip_limiter = SlidingWindowRateLimiter()
 auth_ip_limiter = SlidingWindowRateLimiter()
 trail_create_limiter = SlidingWindowRateLimiter()
+report_user_limiter = SlidingWindowRateLimiter()
+report_ip_limiter = SlidingWindowRateLimiter()
+proxy_ip_limiter = SlidingWindowRateLimiter()
 
 
 def reset_all_limiters() -> None:
@@ -58,6 +61,9 @@ def reset_all_limiters() -> None:
     auth_user_ip_limiter.reset_all()
     auth_ip_limiter.reset_all()
     trail_create_limiter.reset_all()
+    report_user_limiter.reset_all()
+    report_ip_limiter.reset_all()
+    proxy_ip_limiter.reset_all()
 
 
 def get_client_ip(request: Request) -> str:

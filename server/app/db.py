@@ -56,6 +56,7 @@ def init_db(conn: sqlite3.Connection) -> None:
           geometry_json TEXT NOT NULL DEFAULT '[]',
           gpx_path TEXT,
           visibility TEXT NOT NULL DEFAULT 'public',
+          moderation_state TEXT NOT NULL DEFAULT 'visible',
           likes_count INTEGER NOT NULL DEFAULT 0,
           comments_count INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL,
@@ -106,6 +107,24 @@ def init_db(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_reports_status ON trail_reports(status, created_at DESC);
         CREATE INDEX IF NOT EXISTS idx_reports_trail ON trail_reports(trail_id);
         """
+    )
+    # Phase 2 migration: moderation is separate from author visibility.
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(trails)")}
+    if "moderation_state" not in cols:
+        conn.execute(
+            "ALTER TABLE trails ADD COLUMN moderation_state TEXT NOT NULL DEFAULT 'visible'"
+        )
+    # Legacy rows used visibility='hidden' for moderation/auto-hide. Preserve
+    # the hide as moderation and restore a conservative author visibility.
+    conn.execute(
+        "UPDATE trails SET moderation_state='hidden', visibility='private' "
+        "WHERE visibility='hidden'"
+    )
+    # One open report per authenticated user per trail (dedupe at DB level).
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_reports_open_unique "
+        "ON trail_reports(trail_id, user_id) "
+        "WHERE status='open' AND user_id IS NOT NULL"
     )
     conn.commit()
 
@@ -167,6 +186,7 @@ def trail_summary(row: sqlite3.Row | dict, author: dict | None = None) -> dict:
         "end_lon": d.get("end_lon"),
         "peak_name": d.get("peak_name"),
         "visibility": d.get("visibility") or "public",
+        "moderation_state": d.get("moderation_state") or "visible",
         "likes_count": d.get("likes_count") or 0,
         "comments_count": d.get("comments_count") or 0,
         "created_at": d["created_at"],

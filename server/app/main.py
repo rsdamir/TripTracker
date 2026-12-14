@@ -13,7 +13,6 @@ from typing import Any, Optional
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config
@@ -38,6 +37,9 @@ from .ratelimit import (
     auth_ip_limiter,
     auth_user_ip_limiter,
     get_client_ip,
+    proxy_ip_limiter,
+    report_ip_limiter,
+    report_user_limiter,
     trail_create_limiter,
 )
 
@@ -60,10 +62,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Only photos are served statically. GPX files are access-controlled (private /
-# unlisted trails must not be downloadable without auth), so uploads/gpx is served
-# exclusively through GET /trails/{id}/gpx which enforces visibility.
-app.mount("/files/photos", StaticFiles(directory=str(config.PHOTO_DIR)), name="files")
+# Photos and GPX are access-controlled (private/unlisted/moderated trails must
+# not leak through static files). Both are served only through handlers below
+# that enforce the central visibility + moderation check.
 
 DEM_CACHE_DIR = config.DATA_DIR / "dem"
 DEM_UPSTREAM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
@@ -134,15 +135,101 @@ TILE_UA = (
 )
 
 
+async def _read_upload_capped(upload: UploadFile, cap: int) -> bytes:
+    """Stream an upload in chunks, aborting as soon as it exceeds cap.
+
+    The whole body is never buffered beyond cap + one chunk, so an
+    oversized upload cannot exhaust memory before the size check.
+    """
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > cap:
+            raise HTTPException(413, "Upload too large")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _fetch_capped(url: str, headers: dict, cap: int) -> tuple[int, bytes | None]:
+    """GET url streaming with a hard byte cap. Returns (status, data|None)."""
+    req = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            status = resp.status
+            declared = resp.headers.get("Content-Length")
+            if declared and declared.isdigit() and int(declared) > cap:
+                return status, None
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > cap:
+                    return status, None
+                chunks.append(chunk)
+            return status, b"".join(chunks)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    except Exception:
+        return 502, None
+
+
+def _looks_like_image(data: bytes) -> bool:
+    return (
+        data.startswith(b"\x89PNG\r\n\x1a\n")
+        or data.startswith(b"\xff\xd8\xff")
+        or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")
+    )
+
+
+def _cache_write_capped(cache_root: Path, cache_file: Path, data: bytes, cap: int) -> None:
+    """Atomically write a cache object, pruning oldest objects over cap."""
+    if len(data) > cap:
+        return
+    cache_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache_file.with_suffix(cache_file.suffix + ".tmp")
+    tmp.write_bytes(data)
+    tmp.replace(cache_file)
+    # Prune oldest-first until the whole cache tree fits the cap.
+    files = [f for f in cache_root.rglob("*") if f.is_file()]
+    total = sum(f.stat().st_size for f in files)
+    if total <= cap:
+        return
+    for f in sorted(files, key=lambda f: f.stat().st_mtime):
+        if total <= cap:
+            break
+        if f == cache_file:
+            continue
+        try:
+            total -= f.stat().st_size
+            f.unlink()
+        except OSError:
+            pass
+
+
+def _proxy_rate_limit(request: Request) -> None:
+    allowed, _ = proxy_ip_limiter.check(
+        get_client_ip(request), config.RATE_PROXY_IP_PER_MIN
+    )
+    if not allowed:
+        raise HTTPException(429, "Too many tile requests")
+
+
 @app.get("/tile/{provider}/{z}/{x}/{y}")
-def tile_proxy(provider: str, z: int, x: int, y: int) -> Response:
+def tile_proxy(provider: str, z: int, x: int, y: int, request: Request) -> Response:
     """Raster tile proxy for the app's offline downloads.
 
-    Tile CDNs are slow/rate-limited from Iran, while this API host is not —
-    same trick as /dem. Upstream tiles are cached on disk forever (tiles are
-    static data). Upstream status is passed through so the app can treat
-    404 (ocean/empty) as a skip and 429/503 as rate-limit backoff.
+    Upstream fetches are streamed with a byte cap, validated as images,
+    rate-limited per IP, and cached under a total disk cap with
+    oldest-first pruning. Upstream 404 passes through (ocean/empty).
     """
+    _proxy_rate_limit(request)
     templates = TILE_PROVIDERS.get(provider)
     if not templates:
         raise HTTPException(status_code=404, detail="unknown provider")
@@ -156,53 +243,41 @@ def tile_proxy(provider: str, z: int, x: int, y: int) -> Response:
         data: bytes | None = None
         status = 502
         for tpl in templates:
-            url = tpl.format(z=z, x=x, y=y)
-            req = urllib.request.Request(
-                url,
-                headers={
+            status, data = _fetch_capped(
+                tpl.format(z=z, x=x, y=y),
+                {
                     "User-Agent": TILE_UA,
                     "Referer": "https://www.opentopomap.org/",
                     "Accept": "image/webp,image/apng,image/png,image/*,*/*;q=0.8",
                 },
+                config.MAX_TILE_BYTES,
             )
-            try:
-                with urllib.request.urlopen(req, timeout=25) as resp:
-                    status = resp.status
-                    data = resp.read()
-            except Exception:
-                data = None
-                status = 502
-            if data and len(data) >= 100:
+            if data and len(data) >= 100 and _looks_like_image(data):
                 break
             if status == 404:
-                # Ocean / genuinely missing upsteam — don't retry mirrors.
                 break
             data = None
             status = 502
         if not data:
-            if status == 404:
-                raise HTTPException(status_code=404)
-            raise HTTPException(status_code=status or 502)
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_bytes(data)
-    return Response(
-        content=cache.read_bytes(),
+            raise HTTPException(status_code=404 if status == 404 else 502)
+        _cache_write_capped(TILE_CACHE_DIR, cache, data, config.TILE_CACHE_MAX_BYTES)
+        if not cache.exists():  # cache cap smaller than one tile: serve uncached
+            return Response(
+                content=data,
+                media_type="application/octet-stream",
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
+    return FileResponse(
+        cache,
         media_type="application/octet-stream",
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
 
 
-
-
-
 @app.get("/dem/{z}/{x}/{y}.png")
-def dem_tile(z: int, x: int, y: int) -> Response:
-    """Terrarium-encoded DEM tiles for the app's 3D terrain engine.
-
-    The upstream (Mapzen/Tilezen S3) is unreachable from Iran, but this API
-    host is not — so we proxy + cache as a mini-CDN. Tiles are cached forever
-    on disk (worldwide DEM is static).
-    """
+def dem_tile(z: int, x: int, y: int, request: Request) -> Response:
+    """Terrarium DEM proxy: capped streaming fetch + capped disk cache."""
+    _proxy_rate_limit(request)
     if not (1 <= z <= 15):
         raise HTTPException(status_code=404)
     n = 1 << z
@@ -210,21 +285,22 @@ def dem_tile(z: int, x: int, y: int) -> Response:
         raise HTTPException(status_code=404)
     cache = DEM_CACHE_DIR / f"{z}/{x}/{y}.png"
     if not cache.exists():
-        req = urllib.request.Request(
+        status, data = _fetch_capped(
             DEM_UPSTREAM.format(z=z, x=x, y=y),
-            headers={"User-Agent": "PeaksTracker-DemProxy/1.0"},
+            {"User-Agent": "PeaksTracker-DemProxy/1.0"},
+            config.MAX_DEM_BYTES,
         )
-        try:
-            with urllib.request.urlopen(req, timeout=25) as resp:
-                data = resp.read()
-        except Exception as exc:  # upstream down/blocked
-            raise HTTPException(status_code=502, detail="dem upstream unavailable") from exc
-        if not data or len(data) < 100:
-            raise HTTPException(status_code=502)
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_bytes(data)
-    return Response(
-        content=cache.read_bytes(),
+        if not data or len(data) < 100 or not data.startswith(b"\x89PNG"):
+            raise HTTPException(status_code=502, detail="dem upstream unavailable")
+        _cache_write_capped(DEM_CACHE_DIR, cache, data, config.DEM_CACHE_MAX_BYTES)
+        if not cache.exists():
+            return Response(
+                content=data,
+                media_type="image/png",
+                headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            )
+    return FileResponse(
+        cache,
         media_type="image/png",
         headers={"Cache-Control": "public, max-age=31536000, immutable"},
     )
@@ -281,7 +357,9 @@ ACTIVITIES = {
     "other",
 }
 DIFFICULTIES = {"easy", "moderate", "difficult", "very_difficult"}
-VISIBILITIES = {"public", "unlisted", "private", "hidden"}
+VISIBILITIES = {"public", "unlisted", "private", "hidden"}  # admin/legacy input
+AUTHOR_VISIBILITIES = {"public", "unlisted", "private"}
+MODERATION_STATES = {"visible", "hidden"}
 REPORT_REASONS = {
     "spam",
     "unsafe",
@@ -356,6 +434,29 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 def _fetch_author(conn, user_id: str) -> Optional[dict]:
     row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return user_public(row) if row else None
+
+
+def _moderation_state(row) -> str:
+    try:
+        return row["moderation_state"] or "visible"
+    except Exception:
+        return "visible"
+
+
+def _can_view_trail(row, user: Optional[dict]) -> bool:
+    """Central visibility + moderation gate for every trail surface."""
+    if _moderation_state(row) == "hidden" or row["visibility"] == "hidden":
+        return False
+    if row["visibility"] == "private":
+        return bool(user and user["id"] == row["author_id"])
+    return row["visibility"] in ("public", "unlisted")
+
+
+def _require_viewable_trail(conn, trail_id: str, user: Optional[dict]):
+    row = conn.execute("SELECT * FROM trails WHERE id = ?", (trail_id,)).fetchone()
+    if not row or not _can_view_trail(row, user):
+        raise HTTPException(404, "Trail not found")
+    return row
 
 
 # ─── Health ────────────────────────────────────────────────────────────────
@@ -484,11 +585,14 @@ def list_trails(
     offset: int = Query(default=0, ge=0),
     user: Optional[dict] = Depends(optional_user),
 ):
-    # hidden trails never appear in public lists
-    clauses = ["(visibility = 'public'"]
+    # Moderated trails never appear in lists, including for their author.
+    clauses = ["moderation_state = 'visible' AND (visibility = 'public'"]
     params: list[Any] = []
     if user:
-        clauses[0] = "(visibility = 'public' OR (author_id = ? AND visibility != 'hidden')"
+        clauses[0] = (
+            "moderation_state = 'visible' AND "
+            "(visibility = 'public' OR author_id = ?"
+        )
         params.append(user["id"])
     clauses[0] += ")"
 
@@ -581,16 +685,7 @@ def get_trail(
     user: Optional[dict] = Depends(optional_user),
 ):
     with get_db() as conn:
-        row = conn.execute("SELECT * FROM trails WHERE id = ?", (trail_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Trail not found")
-        vis = row["visibility"]
-        if vis == "hidden":
-            raise HTTPException(404, "Trail not found")
-        if vis == "private" and (not user or user["id"] != row["author_id"]):
-            raise HTTPException(404, "Trail not found")
-        if vis == "unlisted" and not user:
-            pass  # unlisted ok with direct link
+        row = _require_viewable_trail(conn, trail_id, user)
         author_obj = _fetch_author(conn, row["author_id"])
         liked = False
         if user:
@@ -620,15 +715,7 @@ def get_trail(
 @app.get("/trails/{trail_id}/gpx")
 def download_gpx(trail_id: str, user: Optional[dict] = Depends(optional_user)):
     with get_db() as conn:
-        row = conn.execute("SELECT * FROM trails WHERE id = ?", (trail_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Trail not found")
-        # Hidden (moderated / auto-hidden) trails are invisible — including to their
-        # author — so their GPX must not be downloadable either (consistent with GET /trails/{id}).
-        if row["visibility"] == "hidden":
-            raise HTTPException(404, "Trail not found")
-        if row["visibility"] == "private" and (not user or user["id"] != row["author_id"]):
-            raise HTTPException(404, "Trail not found")
+        row = _require_viewable_trail(conn, trail_id, user)
         gpx_path = row["gpx_path"]
         if not gpx_path:
             raise HTTPException(404, "No GPX on file")
@@ -671,12 +758,10 @@ async def create_trail(
         raise HTTPException(400, f"activity must be one of {sorted(ACTIVITIES)}")
     if difficulty not in DIFFICULTIES:
         raise HTTPException(400, f"difficulty must be one of {sorted(DIFFICULTIES)}")
-    if visibility not in VISIBILITIES:
-        raise HTTPException(400, f"visibility must be one of {sorted(VISIBILITIES)}")
+    if visibility not in AUTHOR_VISIBILITIES:
+        raise HTTPException(400, f"visibility must be one of {sorted(AUTHOR_VISIBILITIES)}")
 
-    raw = await gpx.read()
-    if len(raw) > config.MAX_GPX_BYTES:
-        raise HTTPException(413, "GPX too large (max 8MB)")
+    raw = await _read_upload_capped(gpx, config.MAX_GPX_BYTES)
     if len(raw) < 50:
         raise HTTPException(400, "GPX empty or too small")
 
@@ -771,7 +856,7 @@ def update_trail(trail_id: str, body: TrailMetaUpdate, user: dict = Depends(requ
             fields.append("difficulty = ?")
             params.append(body.difficulty.lower())
         if body.visibility is not None:
-            if body.visibility.lower() not in VISIBILITIES:
+            if body.visibility.lower() not in AUTHOR_VISIBILITIES:
                 raise HTTPException(400, "bad visibility")
             fields.append("visibility = ?")
             params.append(body.visibility.lower())
@@ -812,9 +897,7 @@ def delete_trail(trail_id: str, user: dict = Depends(require_user)):
 @app.post("/trails/{trail_id}/like")
 def like_trail(trail_id: str, user: dict = Depends(require_user)):
     with get_db() as conn:
-        row = conn.execute("SELECT id FROM trails WHERE id = ?", (trail_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Trail not found")
+        _require_viewable_trail(conn, trail_id, user)
         existing = conn.execute(
             "SELECT 1 FROM trail_likes WHERE trail_id = ? AND user_id = ?",
             (trail_id, user["id"]),
@@ -846,8 +929,13 @@ def like_trail(trail_id: str, user: dict = Depends(require_user)):
 
 
 @app.get("/trails/{trail_id}/comments")
-def list_comments(trail_id: str, limit: int = Query(50, ge=1, le=100)):
+def list_comments(
+    trail_id: str,
+    limit: int = Query(50, ge=1, le=100),
+    user: Optional[dict] = Depends(optional_user),
+):
     with get_db() as conn:
+        _require_viewable_trail(conn, trail_id, user)
         rows = conn.execute(
             """
             SELECT c.*, u.username, u.display_name
@@ -882,9 +970,7 @@ def add_comment(trail_id: str, body: CommentBody, user: dict = Depends(require_u
     if not text:
         raise HTTPException(400, "Empty comment")
     with get_db() as conn:
-        row = conn.execute("SELECT id FROM trails WHERE id = ?", (trail_id,)).fetchone()
-        if not row:
-            raise HTTPException(404, "Trail not found")
+        _require_viewable_trail(conn, trail_id, user)
         cid = new_id()
         ts = now_ms()
         conn.execute(
@@ -912,9 +998,9 @@ async def upload_photo(
             raise HTTPException(404, "Trail not found")
         if row["author_id"] != user["id"]:
             raise HTTPException(403, "Not your trail")
-        raw = await photo.read()
-        if len(raw) > config.MAX_PHOTO_BYTES:
-            raise HTTPException(413, "Photo too large")
+        if _moderation_state(row) == "hidden":
+            raise HTTPException(404, "Trail not found")
+        raw = await _read_upload_capped(photo, config.MAX_PHOTO_BYTES)
         if len(raw) < 32:
             raise HTTPException(400, "Invalid photo")
         # Photo count caps (per trail / per user) before persisting anything.
@@ -935,7 +1021,10 @@ async def upload_photo(
         from PIL import Image
 
         try:
+            Image.MAX_IMAGE_PIXELS = config.MAX_IMAGE_PIXELS
             img = Image.open(BytesIO(raw))
+            if img.width * img.height > config.MAX_IMAGE_PIXELS:
+                raise HTTPException(413, "Image dimensions too large")
             img.load()
             if img.format not in ("JPEG", "PNG", "WEBP"):
                 raise HTTPException(400, "Only JPEG/PNG supported")
@@ -953,6 +1042,8 @@ async def upload_photo(
             raise HTTPException(400, "Invalid or corrupted image")
         if len(normalized) <= 32:
             raise HTTPException(400, "Invalid image")
+        if len(normalized) > config.MAX_PHOTO_BYTES:
+            raise HTTPException(413, "Photo too large")
         pid = new_id()
         fname = f"{trail_id}_{pid}{ext}"
         full = config.PHOTO_DIR / fname
@@ -969,6 +1060,35 @@ async def upload_photo(
         }
 
 
+@app.get("/files/photos/{filename}")
+def download_photo(filename: str, user: Optional[dict] = Depends(optional_user)):
+    """Serve a trail photo only if its trail passes the central gate."""
+    safe_name = Path(filename).name
+    if safe_name != filename:
+        raise HTTPException(404, "Photo not found")
+    with get_db() as conn:
+        photo = conn.execute(
+            """
+            SELECT p.path, t.*
+            FROM trail_photos p JOIN trails t ON t.id = p.trail_id
+            WHERE p.path LIKE ?
+            """,
+            (f"%/{safe_name}",),
+        ).fetchone()
+        # Exact basename match (LIKE above is only a candidate filter).
+        if not photo or Path(photo["path"]).name != safe_name:
+            raise HTTPException(404, "Photo not found")
+        if not _can_view_trail(photo, user):
+            raise HTTPException(404, "Photo not found")
+        path = Path(photo["path"])
+        if not path.is_file():
+            path = config.PHOTO_DIR / safe_name
+        if not path.is_file():
+            raise HTTPException(404, "Photo not found")
+        media = "image/png" if safe_name.lower().endswith(".png") else "image/jpeg"
+        return FileResponse(path, media_type=media)
+
+
 @app.get("/users/{username}/trails")
 def user_trails(username: str, limit: int = Query(40, ge=1, le=100)):
     with get_db() as conn:
@@ -980,7 +1100,7 @@ def user_trails(username: str, limit: int = Query(40, ge=1, le=100)):
         rows = conn.execute(
             """
             SELECT * FROM trails
-            WHERE author_id = ? AND visibility = 'public'
+            WHERE author_id = ? AND visibility = 'public' AND moderation_state = 'visible'
             ORDER BY created_at DESC LIMIT ?
             """,
             (u["id"], limit),
@@ -998,44 +1118,77 @@ def user_trails(username: str, limit: int = Query(40, ge=1, le=100)):
 def report_trail(
     trail_id: str,
     body: ReportBody,
-    user: Optional[dict] = Depends(optional_user),
+    request: Request,
+    user: dict = Depends(require_user),
 ):
+    """Authenticated, deduplicated, rate-limited report.
+
+    Anonymous/repeat reports can no longer hide a trail: auto-hide needs
+    reports from distinct authenticated users, and each user has at most
+    one open report per trail (enforced in code and by a unique index).
+    """
     reason = body.reason.lower().strip()
     if reason not in REPORT_REASONS:
         raise HTTPException(400, f"reason must be one of {sorted(REPORT_REASONS)}")
+    ip = get_client_ip(request)
+    allowed, _ = report_user_limiter.check(
+        f"user:{user['id']}", config.RATE_REPORT_USER_PER_MIN
+    )
+    if not allowed:
+        raise HTTPException(429, "Too many reports")
+    allowed, _ = report_ip_limiter.check(ip, config.RATE_REPORT_IP_PER_MIN)
+    if not allowed:
+        raise HTTPException(429, "Too many reports from this IP")
     with get_db() as conn:
-        row = conn.execute(
-            "SELECT id, visibility FROM trails WHERE id = ?", (trail_id,)
+        row = _require_viewable_trail(conn, trail_id, user)
+        existing = conn.execute(
+            "SELECT id FROM trail_reports WHERE trail_id = ? AND user_id = ? AND status = 'open'",
+            (trail_id, user["id"]),
         ).fetchone()
-        if not row or row["visibility"] == "hidden":
-            raise HTTPException(404, "Trail not found")
-        rid = new_id()
-        ts = now_ms()
-        conn.execute(
-            """
-            INSERT INTO trail_reports (id, trail_id, user_id, reason, details, status, created_at)
-            VALUES (?,?,?,?,?,'open',?)
-            """,
-            (
-                rid,
-                trail_id,
-                user["id"] if user else None,
-                reason,
-                (body.details or "")[:2000],
-                ts,
-            ),
-        )
         open_count = conn.execute(
-            "SELECT COUNT(*) AS c FROM trail_reports WHERE trail_id = ? AND status = 'open'",
+            "SELECT COUNT(DISTINCT user_id) AS c FROM trail_reports "
+            "WHERE trail_id = ? AND status = 'open' AND user_id IS NOT NULL",
             (trail_id,),
         ).fetchone()["c"]
-        # Auto-hide after enough open reports (spam / abuse threshold)
-        if open_count >= 5:
+        if existing:
+            return {
+                "ok": True,
+                "report_id": existing["id"],
+                "open_reports": open_count,
+                "duplicate": True,
+            }
+        rid = new_id()
+        ts = now_ms()
+        try:
             conn.execute(
-                "UPDATE trails SET visibility = 'hidden', updated_at = ? WHERE id = ?",
+                """
+                INSERT INTO trail_reports (id, trail_id, user_id, reason, details, status, created_at)
+                VALUES (?,?,?,?,?,'open',?)
+                """,
+                (rid, trail_id, user["id"], reason, (body.details or "")[:2000], ts),
+            )
+        except sqlite3.IntegrityError:
+            existing = conn.execute(
+                "SELECT id FROM trail_reports WHERE trail_id = ? AND user_id = ? AND status = 'open'",
+                (trail_id, user["id"]),
+            ).fetchone()
+            return {
+                "ok": True,
+                "report_id": existing["id"] if existing else rid,
+                "open_reports": open_count,
+                "duplicate": True,
+            }
+        open_count = conn.execute(
+            "SELECT COUNT(DISTINCT user_id) AS c FROM trail_reports "
+            "WHERE trail_id = ? AND status = 'open' AND user_id IS NOT NULL",
+            (trail_id,),
+        ).fetchone()["c"]
+        if open_count >= config.REPORT_AUTO_HIDE_DISTINCT_USERS:
+            conn.execute(
+                "UPDATE trails SET moderation_state = 'hidden', updated_at = ? WHERE id = ?",
                 (ts, trail_id),
             )
-        return {"ok": True, "report_id": rid, "open_reports": open_count}
+        return {"ok": True, "report_id": rid, "open_reports": open_count, "duplicate": False}
 
 
 @app.get("/admin/reports")
@@ -1047,7 +1200,7 @@ def admin_list_reports(
     with get_db() as conn:
         rows = conn.execute(
             """
-            SELECT r.*, t.title AS trail_title, t.visibility AS trail_visibility
+            SELECT r.*, t.title AS trail_title, t.visibility AS trail_visibility, t.moderation_state AS trail_moderation_state
             FROM trail_reports r
             JOIN trails t ON t.id = r.trail_id
             WHERE r.status = ?
@@ -1064,6 +1217,7 @@ def admin_list_reports(
                     "trail_id": r["trail_id"],
                     "trail_title": r["trail_title"],
                     "trail_visibility": r["trail_visibility"],
+                    "trail_moderation_state": r["trail_moderation_state"],
                     "user_id": r["user_id"],
                     "reason": r["reason"],
                     "details": r["details"],
@@ -1088,16 +1242,29 @@ def admin_set_visibility(
         row = conn.execute("SELECT id FROM trails WHERE id = ?", (trail_id,)).fetchone()
         if not row:
             raise HTTPException(404, "Trail not found")
-        conn.execute(
-            "UPDATE trails SET visibility = ?, updated_at = ? WHERE id = ?",
-            (vis, now_ms(), trail_id),
-        )
+        ts = now_ms()
         if vis == "hidden":
+            # Moderation hide; author visibility is preserved untouched.
+            conn.execute(
+                "UPDATE trails SET moderation_state = 'hidden', updated_at = ? WHERE id = ?",
+                (ts, trail_id),
+            )
             conn.execute(
                 "UPDATE trail_reports SET status = 'resolved' WHERE trail_id = ? AND status = 'open'",
                 (trail_id,),
             )
-        return {"ok": True, "id": trail_id, "visibility": vis}
+            row = conn.execute("SELECT visibility FROM trails WHERE id = ?", (trail_id,)).fetchone()
+            return {
+                "ok": True,
+                "id": trail_id,
+                "visibility": row["visibility"],
+                "moderation_state": "hidden",
+            }
+        conn.execute(
+            "UPDATE trails SET visibility = ?, moderation_state = 'visible', updated_at = ? WHERE id = ?",
+            (vis, ts, trail_id),
+        )
+        return {"ok": True, "id": trail_id, "visibility": vis, "moderation_state": "visible"}
 
 
 @app.delete("/admin/trails/{trail_id}")

@@ -25,19 +25,17 @@ import java.security.SecureRandom
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import javax.crypto.Cipher
-import javax.crypto.SecretKey
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.PBEKeySpec
-import javax.crypto.spec.SecretKeySpec
 
 /**
- * Half-duplex walkie-talkie over UDP (PCM 16-bit mono 16 kHz) with AES-GCM encryption.
+ * Half-duplex walkie-talkie over UDP (PCM 16-bit mono 16 kHz).
  *
- * Packet layout: `PEAKS` (5) + 4-digit session PIN ASCII (4) + [nonce (12) + encrypted payload + tag (16)].
- * The PIN is sent in clear for authentication; the actual voice data is encrypted using a key
- * derived from the PIN via PBKDF2.
+ * NOT ENCRYPTED: voice is sent as plain PCM on the local network. Anyone on
+ * the same Wi-Fi can listen. The 4-digit code only selects a channel; it is
+ * sent in clear and provides no confidentiality or authentication. (The old
+ * AES-GCM layer derived its key from that same cleartext code, so it gave a
+ * false sense of security and was removed in phase 2.)
+ *
+ * Packet layout: `PEAKS` (5) + 4-digit channel code ASCII (4) + plain PCM.
  */
 class WalkieTalkieEngine(
     private val scope: CoroutineScope
@@ -71,41 +69,34 @@ class WalkieTalkieEngine(
     private val stopTalk = AtomicBoolean(false)
     private val pinRef = AtomicReference(_sessionPin.value)
 
-    // Crypto parameters
-    private val pbkdf2Iterations = 10000
-    private val salt = "PeaksTalkSalt1234567890".toByteArray(Charset.forName("US-ASCII")) // 22 bytes
-    private val keyLength = 256 // bits
-    private val nonceLength = 12 // bytes for GCM
-    private val tagLength = 16 // bytes
-
     fun setSessionPin(pin: String) {
         val cleaned = pin.filter { it.isDigit() }.take(4)
         if (cleaned.length != 4) {
-            _status.value = "PIN must be 4 digits"
+            _status.value = "Channel code must be 4 digits"
             return
         }
         _sessionPin.value = cleaned
         pinRef.set(cleaned)
-        _status.value = "PIN set · $cleaned"
+        _status.value = "Channel code set · $cleaned · unencrypted"
     }
 
     fun regeneratePin() {
         val p = generatePin()
         _sessionPin.value = p
         pinRef.set(p)
-        _status.value = "New PIN · $p"
+        _status.value = "New channel code · $p · unencrypted"
     }
 
     fun setTarget(ip: String?, port: Int = LanUtils.WALKIE_PORT) {
         targetIp = ip
         targetPort = port
-        _status.value = if (ip != null) "Target: $ip · PIN ${pinRef.get()}" else "No peer selected"
+        _status.value = if (ip != null) "Target: $ip · code ${pinRef.get()} · unencrypted" else "No peer selected"
     }
 
     fun start() {
         if (_active.value) return
         _active.value = true
-        _status.value = "Listening · PIN ${pinRef.get()}"
+        _status.value = "Listening · code ${pinRef.get()} · unencrypted"
         listenJob = scope.launch(Dispatchers.IO) {
             try {
                 val s = DatagramSocket(null).apply {
@@ -154,16 +145,9 @@ class WalkieTalkieEngine(
                         if (pktPin != pinRef.get()) continue
                         if (_talking.value) continue
 
-                        // Encrypted payload starts at index 9
-                        val encrypted = data.copyOfRange(9, packet.length)
-                        if (encrypted.size < nonceLength + tagLength) continue // too short
-                        val nonce = encrypted.copyOfRange(0, nonceLength)
-                        val ciphertextWithTag = encrypted.copyOfRange(nonceLength, encrypted.size)
-                        val plaintext = decrypt(pinRef.get(), nonce, ciphertextWithTag)
-                        if (plaintext == null) {
-                            // Decryption failed (wrong PIN or corrupted)
-                            continue
-                        }
+                        // Plain PCM payload starts at index 9 (unencrypted).
+                        val plaintext = data.copyOfRange(9, packet.length)
+                        if (plaintext.isEmpty()) continue
                         track.write(plaintext, 0, plaintext.size)
                         lastPacket = System.currentTimeMillis()
                         _receiving.value = true
@@ -248,13 +232,12 @@ class WalkieTalkieEngine(
                             plain[idx++] = (v and 0xFF).toByte()
                             plain[idx++] = ((v shr 8) and 0xFF).toByte()
                         }
-                        val encrypted = encrypt(pin, plain)
-                        // Build packet: header + encrypted
+                        // Build packet: header + plain PCM (unencrypted).
                         val packet = ByteArrayOutputStream()
                         val dout = DataOutputStream(packet)
                         dout.writeBytes("PEAKS")
                         dout.write(pin.toByteArray(Charset.forName("US-ASCII")))
-                        dout.write(encrypted)
+                        dout.write(plain)
                         dout.flush()
                         val toSend = packet.toByteArray()
                         sendSocket.send(DatagramPacket(toSend, toSend.size, addr, targetPort))
@@ -271,7 +254,7 @@ class WalkieTalkieEngine(
                 } catch (_: Exception) {
                 }
                 _talking.value = false
-                if (_active.value) _status.value = "Listening · PIN ${pinRef.get()}"
+                if (_active.value) _status.value = "Listening · code ${pinRef.get()} · unencrypted"
             }
         }
     }
@@ -281,46 +264,6 @@ class WalkieTalkieEngine(
         _talking.value = false
         talkJob?.cancel()
         talkJob = null
-    }
-
-    private fun encrypt(pin: String, plaintext: ByteArray): ByteArray {
-        val secretKey = deriveKey(pin)
-        val nonce = ByteArray(nonceLength)
-        val secure = SecureRandom()
-        secure.nextBytes(nonce)
-        try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            val spec = GCMParameterSpec((tagLength * 8).toInt(), nonce)
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey, spec)
-            val ciphertext = cipher.doFinal(plaintext)
-            // Combine nonce + ciphertext
-            val output = ByteArray(nonceLength + ciphertext.size)
-            System.arraycopy(nonce, 0, output, 0, nonceLength)
-            System.arraycopy(ciphertext, 0, output, nonceLength, ciphertext.size)
-            return output
-        } catch (e: Exception) {
-            throw RuntimeException("Failed to encrypt", e)
-        }
-    }
-
-    private fun decrypt(pin: String, nonce: ByteArray, ciphertextWithTag: ByteArray): ByteArray? {
-        val secretKey = deriveKey(pin)
-        try {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            val spec = GCMParameterSpec((tagLength * 8).toInt(), nonce)
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, spec)
-            return cipher.doFinal(ciphertextWithTag)
-        } catch (e: Exception) {
-            // Decryption failed (likely wrong PIN or tampered data)
-            return null
-        }
-    }
-
-    private fun deriveKey(pin: String): SecretKey {
-        val spec = PBEKeySpec(pin.toCharArray(), salt, pbkdf2Iterations, keyLength)
-        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val keySecret = factory.generateSecret(spec)
-        return SecretKeySpec(keySecret.getEncoded(), "AES")
     }
 
     companion object {

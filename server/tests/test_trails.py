@@ -258,8 +258,14 @@ class TestTrails:
         create = await client.post("/trails", headers=headers, files=files, data=data)
         trail_id = create.json()["id"]
 
-        # Report without auth
+        # Anonymous reports are rejected (phase 2)
         resp = await client.post(f"/trails/{trail_id}/report", json={"reason": "spam", "details": "This is spam"})
+        assert resp.status_code == 401
+        reporter = await make_auth_headers("reporter", "pass789")
+        resp = await client.post(
+            f"/trails/{trail_id}/report", headers=reporter,
+            json={"reason": "spam", "details": "This is spam"},
+        )
         assert resp.status_code == 200
         json_data = resp.json()
         assert "report_id" in json_data or "message" in json_data
@@ -293,11 +299,12 @@ class TestTrails:
         create = await client.post("/trails", headers=headers1, files=files, data=data)
         private_id = create.json()["id"]
 
-        # Hidden trail
+        # Authors cannot create a moderation-hidden trail (phase 2)
         data["visibility"] = "hidden"
         data["title"] = "Hidden"
         create = await client.post("/trails", headers=headers1, files=files, data=data)
-        hidden_id = create.json()["id"]
+        assert create.status_code == 400
+        hidden_id = private_id
 
         # Other user cannot see them in list
         headers2 = await make_auth_headers("other", "pass456")
@@ -311,9 +318,8 @@ class TestTrails:
         titles = [t["title"] for t in resp.json()["items"]]
         assert "Private" in titles
 
-        # Hidden trails are invisible to everyone (incl. the author) via direct link
-        # — they are removed from view by moderation / the report auto-hide flow.
-        resp = await client.get(f"/trails/{hidden_id}", headers=headers1)
+        # Private trail is invisible to other users via direct link
+        resp = await client.get(f"/trails/{hidden_id}", headers=headers2)
         assert resp.status_code == 404
 
 
@@ -347,7 +353,8 @@ class TestAdmin:
         admin_headers = {"X-Admin-Token": admin_token}
         resp = await client.post(f"/admin/trails/{trail_id}/visibility", headers=admin_headers, json={"visibility": "hidden"})
         assert resp.status_code == 200
-        assert resp.json()["visibility"] == "hidden"
+        assert resp.json()["moderation_state"] == "hidden"
+        assert resp.json()["visibility"] == "public"  # author visibility preserved
 
     @pytest.mark.asyncio
     async def test_admin_delete_trail(self, client, make_auth_headers, sample_gpx, admin_token):
