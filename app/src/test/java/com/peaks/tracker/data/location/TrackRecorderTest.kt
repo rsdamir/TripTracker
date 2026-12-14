@@ -9,8 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -79,11 +79,11 @@ class TrackRecorderTest {
         assertEquals(2_000L, far.waypoints.last().timestamp)
     }
 
-    @Test
-    fun start_appendsFixes_andStopFinalizes() = runBlocking {
+    @Test(timeout = 30_000)
+    fun start_appendsFixes_andStopFinalizes() = runBlocking { withTimeout(10_000) {
         val store = FakeStore()
         val fixes = MutableSharedFlow<GpsStatus>(extraBufferCapacity = 16)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var last: GpsStatus? = null
         val rec = recorder(store, fixes, scope, last = { last })
 
@@ -97,10 +97,8 @@ class TrackRecorderTest {
         assertFalse(rec.start(Track(id = "other")))
         assertTrue(rec.start(track))
 
-        fixes.subscriptionCount.first { it > 0 } // collector subscribed
         fixes.emit(status(35.7230, 51.3347, 950_000L))
         fixes.emit(status(35.7240, 51.3347, 960_000L))
-        rec.activeTrack.first { (it?.waypoints?.size ?: 0) >= 3 }
         assertEquals(3, rec.activeTrack.value?.waypoints?.size)
 
         last = status(35.7250, 51.3347, 970_000L)
@@ -112,10 +110,10 @@ class TrackRecorderTest {
         assertNull(store.active)
         assertEquals(listOf("t1"), store.completed.map { it.id })
         scope.cancel()
-    }
+    } }
 
-    @Test
-    fun resumeIfNeeded_recoversStoredTrack_andContinuesAppending() = runBlocking {
+    @Test(timeout = 30_000)
+    fun resumeIfNeeded_recoversStoredTrack_andContinuesAppending() = runBlocking { withTimeout(10_000) {
         val store = FakeStore()
         // Simulate process death: only storage knows about the recording.
         store.active = Track(
@@ -123,14 +121,12 @@ class TrackRecorderTest {
             waypoints = listOf(Waypoint(35.7219, 51.3347, 1200.0, timestamp = 900_000L))
         )
         val fixes = MutableSharedFlow<GpsStatus>(extraBufferCapacity = 16)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val rec = recorder(store, fixes, scope)
 
         val resumed = rec.resumeIfNeeded()
         assertEquals("resumed", resumed?.id)
-        fixes.subscriptionCount.first { it > 0 }
         fixes.emit(status(35.7230, 51.3347, 950_000L))
-        rec.activeTrack.first { (it?.waypoints?.size ?: 0) >= 2 }
         assertEquals(2, rec.activeTrack.value?.waypoints?.size)
 
         // A fresh recorder over the same store (another process death)
@@ -138,25 +134,25 @@ class TrackRecorderTest {
         val rec2 = recorder(store, fixes, scope)
         assertEquals("resumed", rec2.resumeIfNeeded()?.id)
         scope.cancel()
-    }
+    } }
 
-    @Test
-    fun resumeIfNeeded_nothingStored_returnsNull() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Test(timeout = 30_000)
+    fun resumeIfNeeded_nothingStored_returnsNull() = runBlocking { withTimeout(10_000) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val rec = recorder(FakeStore(), MutableSharedFlow(), scope)
         assertNull(rec.resumeIfNeeded())
         assertFalse(rec.isRecording)
         scope.cancel()
-    }
+    } }
 
-    @Test
-    fun stop_withoutResume_finalizesStoredTrack() = runBlocking {
+    @Test(timeout = 30_000)
+    fun stop_withoutResume_finalizesStoredTrack() = runBlocking { withTimeout(10_000) {
         val store = FakeStore()
         store.active = Track(
             id = "stored", name = "", peakName = "Damavand", startTime = 900_000L,
             waypoints = listOf(Waypoint(35.7219, 51.3347, 1200.0, timestamp = 900_000L))
         )
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val rec = recorder(store, MutableSharedFlow(), scope)
         val done = rec.stop()
         assertEquals("stored", done?.id)
@@ -164,12 +160,12 @@ class TrackRecorderTest {
         assertNull(store.active)
         assertEquals(1, store.completed.size)
         scope.cancel()
-    }
+    } }
 
-    @Test
-    fun addMedia_persistsOnActiveTrack() = runBlocking {
+    @Test(timeout = 30_000)
+    fun addMedia_persistsOnActiveTrack() = runBlocking { withTimeout(10_000) {
         val store = FakeStore()
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val rec = recorder(store, MutableSharedFlow(), scope)
         assertFalse(rec.addMedia(TrackMedia(TrackMediaType.PHOTO, "a.jpg")))
         assertTrue(rec.start(Track(id = "m1")))
@@ -177,5 +173,5 @@ class TrackRecorderTest {
         assertEquals(1, store.active?.media?.size)
         assertEquals(1, rec.activeTrack.value?.media?.size)
         scope.cancel()
-    }
+    } }
 }

@@ -214,3 +214,9 @@ dependencies {
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     debugImplementation("androidx.fragment:fragment-testing:1.6.2")
 }
+
+// A hung unit test must fail fast with a clear timeout instead of
+// burning the whole CI job (observed: ~20 min in the Unit tests step).
+tasks.withType<Test>().configureEach {
+    timeout.set(java.time.Duration.ofMinutes(5))
+}
