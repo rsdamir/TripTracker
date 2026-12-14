@@ -1297,4 +1297,3 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 }
-}
