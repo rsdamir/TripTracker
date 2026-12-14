@@ -405,12 +405,14 @@ fun OfflineMapsPage(
                 }
                 lastMessage = if (it) {
                     when {
-                        offlineManager.isMapsforgeInstalled ->
-                            "Offline map pack (Mapsforge) active"
+                        // MapLibre renders MBTiles packs as the offline basemap.
                         offlineManager.isMbtilesInstalled ->
                             AppStrings.get(R.string.t_9a53286fb8f6)
+                        offlineManager.isMapsforgeInstalled ->
+                            "Mapsforge .map packs cannot render on the MapLibre map yet — " +
+                                "download a region tile pack for offline use"
                         else ->
-                            "No offline pack installed yet — download a country map first"
+                            "No offline pack installed yet — download a region tile pack first"
                     }
                 } else {
                     AppStrings.get(R.string.t_9e1e5ae25a8f)

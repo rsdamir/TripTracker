@@ -205,7 +205,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var communityJob: Job? = null
     private var elevJob: Job? = null
     private var gpsJob: Job? = null
-    private var lastActiveSaveMs: Long = 0L
     private var lastUiMirrorMs: Long = 0L
     private var lastDriveRecalcMs: Long = 0L
     private var driveRecalcJob: Job? = null
@@ -216,21 +215,21 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private var lastNavPrefix: DoubleArray? = null
 
     init {
+        // Recording is owned by TrackRecorder (driven by the foreground
+        // service); the UI only mirrors its live snapshot. Resume first so a
+        // recording interrupted by process death continues appending, then
+        // bring the FGS up to hold it.
         viewModelScope.launch {
-            // Prefer the live holder (config-change: last ~5s may not be in Room yet).
-            val activeTrack = container.liveActiveTrack.value
-                ?: trackRepository.getActiveTrack()
-            // Do not overwrite a recording the user already started while
-            // recovery was still reading from Room.
-            if (activeTrack != null && !_uiState.value.isTracking &&
-                _uiState.value.currentTrack == null
-            ) {
-                _uiState.update {
-                    it.copy(isTracking = true, currentTrack = activeTrack)
-                }
-                publishLiveActive(activeTrack)
-                // Resume FGS if a recording was mid-flight when the process died.
+            val activeTrack = container.trackRecorder.resumeIfNeeded()
+            if (activeTrack != null) {
                 TrackingLocationService.start(getApplication())
+            }
+        }
+        viewModelScope.launch {
+            container.trackRecorder.activeTrack.collect { track ->
+                _uiState.update {
+                    it.copy(isTracking = track != null, currentTrack = track)
+                }
             }
         }
         _uiState.update {
@@ -249,8 +248,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     private fun observeTrackingStopped() {
         viewModelScope.launch {
             container.trackingStopped.collect {
-                // Notification "Stop" already finalized the track in DB.
-                publishLiveActive(null)
+                // Notification "Stop" already finalized via the recorder;
+                // the activeTrack collector clears isTracking/currentTrack.
                 _uiState.update {
                     it.copy(
                         isTracking = false,
@@ -517,13 +516,6 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                         prevUi.targetPeak?.let { loadRouteToPeak(it) }
                     }
 
-                    if (prevUi.isTracking && status.hasFix) {
-                        addWaypointFromGps(
-                            status.lat,
-                            status.lon,
-                            resolvedAlt ?: 0.0
-                        )
-                    }
                 }
         }
     }
@@ -1255,70 +1247,29 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 } ?: s.targetPeak
             )
         }
-        publishLiveActive(track)
-        viewModelScope.launch {
-            trackRepository.saveActiveTrack(track)
-        }
-        TrackingLocationService.start(getApplication())
-    }
-
-    private fun addWaypointFromGps(lat: Double, lon: Double, altitude: Double) {
-        val track = _uiState.value.currentTrack ?: return
-        val last = track.waypoints.lastOrNull()
-        if (last != null) {
-            val d = GeoUtils.haversineMeters(lat, lon, last.lat, last.lon)
-            if (d < 5.0) return
-        }
-        val updated = track.withWaypoint(
-            Waypoint(
-                lat = lat,
-                lon = lon,
-                elevation = altitude,
-                source = _uiState.value.userAltitudeSource
-            )
-        )
-        _uiState.update { it.copy(currentTrack = updated) }
-        // Publish every append so FGS Stop sees the last ~5s not yet in Room.
-        publishLiveActive(updated)
-        val now = System.currentTimeMillis()
-        if (now - lastActiveSaveMs > 5000) {
-            lastActiveSaveMs = now
-            viewModelScope.launch {
-                trackRepository.saveActiveTrack(updated)
+        // Recorder first (persists + starts collecting on the app scope so a
+        // dying ViewModel cannot abort it), FGS second — the service stops
+        // itself when there is no active track to resume.
+        container.appScope.launch {
+            if (container.trackRecorder.start(track)) {
+                TrackingLocationService.start(getApplication())
             }
         }
     }
 
-    /**
-     * Add a photo or video to the currently recording track.
-     * This is the SINGLE WRITER for media on the active track.
-     */
+    /** Add a photo or video to the currently recording track (via recorder). */
     fun addTrackMedia(type: TrackMediaType, path: String) {
-        val track = _uiState.value.currentTrack ?: return
-        val media = TrackMedia(type, path)
-        val updated = track.copy(media = track.media + media)
-        _uiState.update { it.copy(currentTrack = updated) }
-        publishLiveActive(updated)
-        viewModelScope.launch {
-            trackRepository.saveActiveTrack(updated)
+        if (_uiState.value.currentTrack == null) return
+        container.appScope.launch {
+            container.trackRecorder.addMedia(TrackMedia(type, path))
         }
     }
 
     fun stopTracking() {
         if (!_uiState.value.isTracking) return
-        val track = _uiState.value.currentTrack ?: return
-        val fallbackName =
-            "Track ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(track.startTime))}"
-        val completed = track.copy(
-            endTime = System.currentTimeMillis(),
-            name = track.peakName?.takeIf { it.isNotBlank() }
-                ?: track.name.takeIf { it.isNotBlank() }
-                ?: fallbackName
-        )
-        publishLiveActive(null)
-        viewModelScope.launch {
-            trackRepository.saveTrack(completed)
-        }
+        // Optimistic UI clear; the recorder finalizes on the app scope
+        // (append last fix, persist completed) under its mutex, so a quick
+        // restart cannot race the save.
         _uiState.update {
             it.copy(
                 isTracking = false,
@@ -1329,13 +1280,10 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 bearingToTarget = null
             )
         }
-        // saveTrack above replaces this row as inactive; a separate
-        // clear-active call could race and clear a newly started track.
+        container.appScope.launch {
+            container.trackRecorder.stop()
+        }
         TrackingLocationService.stop(getApplication())
-    }
-
-    private fun publishLiveActive(track: Track?) {
-        container.liveActiveTrack.value = track
     }
 
     override fun onCleared() {
@@ -1344,18 +1292,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
         communityJob?.cancel()
         elevJob?.cancel()
         gpsJob?.cancel()
-        val track = _uiState.value.currentTrack
-        if (track != null) {
-            // Keep the live holder populated so notification Stop still has the
-            // last ~5s if the ViewModel dies while FGS continues (config change).
-            publishLiveActive(track)
-            // viewModelScope is cancelled during clearing; flush on the
-            // app scope so the last waypoints actually reach Room.
-            container.appScope.launch {
-                trackRepository.saveActiveTrack(track)
-            }
-            // Keep FGS running if recording continues after ViewModel clear (config change).
-        }
+        // Recording deliberately continues: TrackRecorder + the foreground
+        // service own it, not this ViewModel.
         super.onCleared()
     }
 }

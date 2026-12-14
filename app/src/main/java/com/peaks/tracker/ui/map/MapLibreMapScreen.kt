@@ -75,12 +75,17 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.peaks.tracker.BuildConfig
 import com.peaks.tracker.PeaksApplication
+import com.peaks.tracker.data.map.OFFLINE_BASE_INDEX
+import com.peaks.tracker.data.map.OfflinePack
+import com.peaks.tracker.data.map.preferOfflineInitially
 import com.peaks.tracker.data.model.GeoPoint2
 import com.peaks.tracker.data.model.Peak
 import com.peaks.tracker.data.model.SearchResult
 import com.peaks.tracker.data.util.GeoUtils
 import com.peaks.tracker.ui.tools.ToolPage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import com.peaks.tracker.ui.map.MapNavOverlays
 import com.peaks.tracker.ui.map.TrackCameraScreen
@@ -96,10 +101,14 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.android.style.sources.RasterSource
 import kotlin.math.abs
 import kotlin.math.cos
 
 private val BASE_LAYER_IDS = arrayOf("base-osm", "base-topo", "base-sat", "base-dark")
+
+/** Offline MBTiles layers are "base-offline-<pack>" (index [OFFLINE_BASE_INDEX]). */
+private const val OFFLINE_LAYER_PREFIX = "base-offline-"
 
 /** Basemap chips: label + index into [BASE_LAYER_IDS]. */
 private val BASE_CHOICES = listOf(
@@ -148,6 +157,10 @@ fun MapLibreMapScreen(
     val container = remember { PeaksApplication.from(context).container }
     val trackRepo = remember { container.trackRepository }
     var baseIndex by remember { mutableIntStateOf(1) } // topo default
+    var baseTouched by remember { mutableStateOf(false) }
+    var offlinePacks by remember { mutableStateOf<List<OfflinePack>>(emptyList()) }
+    val offlineRegions by container.offlineMapManager.regions
+        .collectAsStateWithLifecycle()
     var styleReady by remember { mutableStateOf(false) }
     var userInteracting by remember { mutableStateOf(false) }
     val touchHandler = remember { Handler(Looper.getMainLooper()) }
@@ -172,6 +185,28 @@ fun MapLibreMapScreen(
         if (mapViewModel.uiState.value.viewMode != initialMode) {
             mapViewModel.setViewMode(initialMode)
         }
+    }
+
+    // Downloaded MBTiles packs -> offline basemap layers. Reload whenever
+    // the installed-region list changes (download finished / pack removed).
+    LaunchedEffect(offlineRegions) {
+        val packs = withContext(Dispatchers.IO) {
+            container.offlineMapManager.mbtilesPacks
+        }
+        offlinePacks = packs
+        if (!baseTouched &&
+            preferOfflineInitially(container.prefs.preferOfflineMbtiles, packs.size)
+        ) {
+            baseIndex = OFFLINE_BASE_INDEX
+        } else if (baseIndex == OFFLINE_BASE_INDEX && packs.isEmpty()) {
+            baseIndex = 1
+        }
+    }
+
+    LaunchedEffect(offlinePacks, styleReady, baseIndex) {
+        if (!styleReady) return@LaunchedEffect
+        val map = mapRef ?: return@LaunchedEffect
+        ensureOfflineLayers(map, offlinePacks, visible = baseIndex == OFFLINE_BASE_INDEX)
     }
 
     // --- Layer feeding (single source of truth = uiState) -------------------
@@ -588,7 +623,9 @@ fun MapLibreMapScreen(
             gps = gps,
             uiState = uiState,
             baseIndex = baseIndex,
+            offlineAvailable = offlinePacks.isNotEmpty(),
             onSwitchBasemap = { idx ->
+                baseTouched = true
                 baseIndex = idx
                 switchBasemap(mapRef, idx)
             },
@@ -700,6 +737,68 @@ private fun switchBasemap(map: MapLibreMap?, index: Int) {
             PropertyValue(
                 "visibility",
                 if (i == index) Property.VISIBLE else Property.NONE
+            )
+        )
+    }
+    style.layers
+        .filter { it.id.startsWith(OFFLINE_LAYER_PREFIX) }
+        .forEach { layer ->
+            layer.setProperties(
+                PropertyValue(
+                    "visibility",
+                    if (index == OFFLINE_BASE_INDEX) Property.VISIBLE else Property.NONE
+                )
+            )
+        }
+}
+
+/**
+ * Add/remove one raster layer per downloaded MBTiles pack, below the
+ * hillshade and every overlay. Packs arrive largest-first, so smaller
+ * regional packs stack on top; missing tiles are transparent and the pack
+ * below (or the background) shows through. MapLibre Native resolves the
+ * `mbtiles://` source URL against the local file — no network involved.
+ */
+private fun ensureOfflineLayers(
+    map: MapLibreMap,
+    packs: List<OfflinePack>,
+    visible: Boolean
+) {
+    val style = map.getStyle() ?: return
+    val wanted = packs.associateBy { OFFLINE_LAYER_PREFIX + it.idSuffix }
+    // Drop layers/sources for packs that were deleted.
+    style.layers
+        .filter { it.id.startsWith(OFFLINE_LAYER_PREFIX) && it.id !in wanted }
+        .forEach { layer ->
+            style.removeLayer(layer.id)
+            style.removeSource(layer.id)
+        }
+    packs.forEach { pack ->
+        val id = OFFLINE_LAYER_PREFIX + pack.idSuffix
+        if (style.getLayer(id) == null) {
+            style.addSource(RasterSource(id, pack.uri))
+            val layer = RasterLayer(id, id)
+            layer.minZoom = pack.minZoom.toFloat()
+            layer.maxZoom = pack.maxZoom.toFloat()
+            layer.setProperties(
+                PropertyValue(
+                    "visibility",
+                    if (visible) Property.VISIBLE else Property.NONE
+                )
+            )
+            if (style.getLayer("hillshade") != null) {
+                style.addLayerBelow(layer, "hillshade")
+            } else {
+                style.addLayer(layer)
+            }
+        }
+    }
+    // Visibility for layers that already existed (basemap switch).
+    wanted.keys.forEach { id ->
+        style.getLayerAs<RasterLayer>(id)?.setProperties(
+            PropertyValue(
+                "visibility",
+                if (visible) Property.VISIBLE else Property.NONE
             )
         )
     }

@@ -41,7 +41,14 @@ jobs:
           "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon testDebugUnitTest --stacktrace 2>&1 | tee /tmp/unittests.log || {
+            echo "::error::Unit tests failed. Last lines:"
+            grep -E "FAILED|error:|e: |Exception|AssertionError" /tmp/unittests.log | head -n 40 | while IFS= read -r line; do echo "::error::$line"; done
+            tail -n 30 /tmp/unittests.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
 
       # Lint findings are reported but do not block yet; triage the first
       # report, fix or baseline the findings, then remove continue-on-error.
@@ -102,3 +109,4 @@ jobs:
 
       - name: Run tests with coverage
         run: python -m pytest -q --cov=app --cov-report=term-missing
+        

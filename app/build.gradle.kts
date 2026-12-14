@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -55,6 +57,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    testOptions {
+        // Unit tests exercise pure logic that also logs via android.util.Log
+        // (e.g. TrackRecorder); return defaults instead of "not mocked".
+        unitTests.isReturnDefaultValues = true
     }
 
     composeOptions {
@@ -207,4 +215,10 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-manifest:1.6.8")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     debugImplementation("androidx.fragment:fragment-testing:1.6.2")
+}
+
+// A hung unit test must fail fast with a clear timeout instead of
+// burning the whole CI job (observed: ~20 min in the Unit tests step).
+tasks.withType<Test>().configureEach {
+    timeout.set(Duration.ofMinutes(5))
 }
