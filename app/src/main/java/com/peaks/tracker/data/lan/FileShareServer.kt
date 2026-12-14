@@ -24,14 +24,18 @@ import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.Charset
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
 
 /**
  * Minimal HTTP file server for same-Wi‑Fi sharing.
  *
- * Auth: ephemeral 6-digit PIN required on every request via
- * `?pin=XXXXXX` or header `X-Peaks-Pin`. Generated on each [start].
+ * Auth: ephemeral 80-bit share token (16 Crockford-base32 chars, shown as
+ * XXXX-XXXX-XXXX-XXXX) required on every request via `?token=...` or header
+ * `X-Peaks-Token`. Generated on each [start]. Failed attempts are throttled
+ * per client IP (lockout after repeated failures). Transport is plain HTTP
+ * on the LAN, so the token protects against casual access, not sniffing.
  */
 class FileShareServer(
     private val context: Context,
@@ -43,8 +47,8 @@ class FileShareServer(
     private val _status = MutableStateFlow("Off")
     val status: StateFlow<String> = _status.asStateFlow()
 
-    private val _pin = MutableStateFlow<String?>(null)
-    val pin: StateFlow<String?> = _pin.asStateFlow()
+    private val _token = MutableStateFlow<String?>(null)
+    val token: StateFlow<String?> = _token.asStateFlow()
 
     private val _files = MutableStateFlow<List<File>>(emptyList())
     val files: StateFlow<List<File>> = _files.asStateFlow()
@@ -55,7 +59,11 @@ class FileShareServer(
 
     private var serverJob: Job? = null
     private var serverSocket: ServerSocket? = null
-    private var activePin: String = ""
+    private var activeToken: String = ""
+
+    // Per-IP failed-auth throttling: ip -> (failures, lockedUntilMs)
+    private val authFailures = mutableMapOf<String, Pair<Int, Long>>()
+    private val authLock = Any()
 
     fun refreshFileList() {
         _files.value = shareDir.listFiles()
@@ -67,11 +75,12 @@ class FileShareServer(
     fun start() {
         if (_running.value) return
         refreshFileList()
-        activePin = generatePin()
-        _pin.value = activePin
+        activeToken = generateToken()
+        _token.value = formatToken(activeToken)
+        synchronized(authLock) { authFailures.clear() }
         _running.value = true
         val ip = LanUtils.localIpv4(context) ?: "0.0.0.0"
-        _status.value = "PIN $activePin · http://$ip:${LanUtils.FILE_SHARE_PORT}/"
+        _status.value = "Token ${formatToken(activeToken)} · http://$ip:${LanUtils.FILE_SHARE_PORT}/"
         serverJob = scope.launch(Dispatchers.IO) {
             try {
                 val ss = ServerSocket(LanUtils.FILE_SHARE_PORT)
@@ -88,7 +97,7 @@ class FileShareServer(
                 Log.e(TAG, "server failed", e)
                 _status.value = "Error: ${e.message}"
                 _running.value = false
-                _pin.value = null
+                _token.value = null
             } finally {
                 try {
                     serverSocket?.close()
@@ -101,8 +110,9 @@ class FileShareServer(
 
     fun stop() {
         _running.value = false
-        activePin = ""
-        _pin.value = null
+        activeToken = ""
+        synchronized(authLock) { authFailures.clear() }
+        _token.value = null
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -136,13 +146,25 @@ class FileShareServer(
             val rawTarget = parts[1]
             val pathOnly = URLDecoder.decode(rawTarget.substringBefore("?"), "UTF-8")
             val query = rawTarget.substringAfter("?", missingDelimiterValue = "")
-            val queryPin = parseQueryParam(query, "pin")
-            val headerPin = headers["x-peaks-pin"]
-            val provided = (queryPin ?: headerPin)?.trim().orEmpty()
-            if (provided.isEmpty() || provided != activePin) {
-                writeResponse(socket, 401, "text/plain; charset=utf-8", "Unauthorized — PIN required")
+            val clientIp = socket.inetAddress?.hostAddress ?: "unknown"
+            if (isLockedOut(clientIp)) {
+                writeResponse(socket, 429, "text/plain; charset=utf-8", "Too many attempts — try later")
                 return
             }
+            val queryToken = parseQueryParam(query, "token")
+            val headerToken = headers["x-peaks-token"]
+            val provided = normalizeToken((queryToken ?: headerToken)?.trim().orEmpty())
+            val ok = provided.isNotEmpty() && activeToken.isNotEmpty() &&
+                MessageDigest.isEqual(
+                    provided.toByteArray(Charsets.US_ASCII),
+                    activeToken.toByteArray(Charsets.US_ASCII)
+                )
+            if (!ok) {
+                recordAuthFailure(clientIp)
+                writeResponse(socket, 401, "text/plain; charset=utf-8", "Unauthorized — share token required")
+                return
+            }
+            synchronized(authLock) { authFailures.remove(clientIp) }
             when {
                 pathOnly == "/" || pathOnly.isEmpty() -> {
                     refreshFileList()
@@ -173,6 +195,22 @@ class FileShareServer(
         }
     }
 
+    private fun isLockedOut(ip: String): Boolean = synchronized(authLock) {
+        val entry = authFailures[ip] ?: return false
+        System.currentTimeMillis() < entry.second
+    }
+
+    private fun recordAuthFailure(ip: String) {
+        synchronized(authLock) {
+            val now = System.currentTimeMillis()
+            val prev = authFailures[ip]
+            val failures = if (prev != null && now < prev.second + LOCKOUT_MS) prev.first + 1 else 1
+            val lockedUntil = if (failures >= MAX_AUTH_FAILURES) now + LOCKOUT_MS else 0L
+            authFailures[ip] = failures to lockedUntil
+            if (authFailures.size > 256) authFailures.clear()
+        }
+    }
+
     private fun isSafeShareFile(file: File): Boolean {
         if (!file.exists() || !file.isFile) return false
         val root = shareDir.canonicalFile
@@ -192,7 +230,7 @@ class FileShareServer(
         sb.append("a{color:#80cbc4;display:block;padding:10px;margin:6px 0;background:#222;border-radius:8px;text-decoration:none}")
         sb.append("h1{font-size:1.2rem}</style></head><body>")
         sb.append("<h1>PeaksTracker file share</h1>")
-        sb.append("<p>PIN-protected · same Wi‑Fi</p>")
+        sb.append("<p>Token-protected · same Wi‑Fi</p>")
         val list = shareDir.listFiles()?.filter { it.isFile }?.sortedBy { it.name } ?: emptyList()
         if (list.isEmpty()) {
             sb.append("<p>No files — add files from the app.</p>")
@@ -201,7 +239,7 @@ class FileShareServer(
                 val enc = URLEncoder.encode(f.name, "UTF-8")
                 val sizeKb = f.length() / 1024
                 sb.append(
-                    "<a href=\"/file/$enc?pin=${URLEncoder.encode(activePin, "UTF-8")}\">" +
+                    "<a href=\"/file/$enc?token=${URLEncoder.encode(activeToken, "UTF-8")}\">" +
                         "${escape(f.name)} · ${sizeKb} KB</a>"
                 )
             }
@@ -222,6 +260,7 @@ class FileShareServer(
         val reason = when (code) {
             200 -> "OK"
             401 -> "Unauthorized"
+            429 -> "Too Many Requests"
             404 -> "Not Found"
             405 -> "Method Not Allowed"
             else -> "Error"
@@ -259,10 +298,23 @@ class FileShareServer(
         private const val TAG = "FileShareServer"
         private val secureRandom = SecureRandom()
 
-        fun generatePin(): String {
-            val n = secureRandom.nextInt(1_000_000)
-            return String.format(Locale.US, "%06d", n)
+        private const val MAX_AUTH_FAILURES = 5
+        private const val LOCKOUT_MS = 5 * 60 * 1000L
+        private const val TOKEN_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+        const val TOKEN_LENGTH = 16
+
+        /** 16 chars x 5 bits = 80-bit ephemeral share token. */
+        fun generateToken(): String = buildString(TOKEN_LENGTH) {
+            repeat(TOKEN_LENGTH) {
+                append(TOKEN_ALPHABET[secureRandom.nextInt(TOKEN_ALPHABET.length)])
+            }
         }
+
+        fun formatToken(token: String): String =
+            normalizeToken(token).chunked(4).joinToString("-")
+
+        fun normalizeToken(raw: String): String =
+            raw.uppercase(Locale.US).filter { it in TOKEN_ALPHABET }
 
         private fun parseQueryParam(query: String, key: String): String? {
             if (query.isBlank()) return null
@@ -275,13 +327,13 @@ class FileShareServer(
 
         /**
          * Raw TCP HTTP GET — bypasses Android cleartext NetworkSecurityConfig
-         * (which cannot allowlist private IP ranges). Always sends PIN.
+         * (which cannot allowlist private IP ranges). Always sends token.
          */
         private fun httpGet(
             host: String,
             port: Int,
             path: String,
-            pin: String,
+            token: String,
             connectTimeoutMs: Int = 5_000,
             readTimeoutMs: Int = 30_000
         ): Pair<Int, ByteArray> {
@@ -290,10 +342,10 @@ class FileShareServer(
                 socket.connect(java.net.InetSocketAddress(host, port), connectTimeoutMs)
                 val out = BufferedOutputStream(socket.getOutputStream())
                 val sep = if (path.contains("?")) "&" else "?"
-                val fullPath = if (path.contains("pin=")) path else "$path${sep}pin=${URLEncoder.encode(pin, "UTF-8")}"
+                val fullPath = if (path.contains("token=")) path else "$path${sep}token=${URLEncoder.encode(normalizeToken(token), "UTF-8")}"
                 val req = "GET $fullPath HTTP/1.1\r\n" +
                     "Host: $host:$port\r\n" +
-                    "X-Peaks-Pin: $pin\r\n" +
+                    "X-Peaks-Token: ${normalizeToken(token)}\r\n" +
                     "Connection: close\r\n\r\n"
                 out.write(req.toByteArray(Charsets.US_ASCII))
                 out.flush()
@@ -336,13 +388,13 @@ class FileShareServer(
 
         suspend fun listRemote(
             ip: String,
-            pin: String,
+            token: String,
             port: Int = LanUtils.FILE_SHARE_PORT
         ): List<RemoteFile> =
             withContext(Dispatchers.IO) {
                 try {
-                    if (pin.isBlank()) return@withContext emptyList()
-                    val (code, body) = httpGet(ip, port, "/", pin)
+                    if (normalizeToken(token).length != TOKEN_LENGTH) return@withContext emptyList()
+                    val (code, body) = httpGet(ip, port, "/", token)
                     if (code !in 200..299) return@withContext emptyList()
                     val html = body.toString(Charset.forName("UTF-8"))
                     val regex = Regex("""href="/file/([^"?]+)""")
@@ -351,7 +403,7 @@ class FileShareServer(
                         val name = URLDecoder.decode(enc, "UTF-8")
                         RemoteFile(
                             name = name,
-                            url = "http://$ip:$port/file/$enc?pin=${URLEncoder.encode(pin, "UTF-8")}"
+                            url = "http://$ip:$port/file/$enc?token=${URLEncoder.encode(normalizeToken(token), "UTF-8")}"
                         )
                     }.toList()
                 } catch (e: Exception) {
@@ -363,20 +415,20 @@ class FileShareServer(
         suspend fun downloadTo(
             url: String,
             destDir: File,
-            pin: String = "",
+            token: String = "",
             onProgress: (Long) -> Unit = {}
         ): File? = withContext(Dispatchers.IO) {
             try {
                 destDir.mkdirs()
                 val parsed = parseHttpUrl(url) ?: return@withContext null
                 val (host, port, path) = parsed
-                val effectivePin = pin.ifBlank {
-                    parseQueryParam(path.substringAfter("?", ""), "pin").orEmpty()
+                val effectiveToken = token.ifBlank {
+                    parseQueryParam(path.substringAfter("?", ""), "token").orEmpty()
                 }
-                if (effectivePin.isBlank()) return@withContext null
+                if (normalizeToken(effectiveToken).length != TOKEN_LENGTH) return@withContext null
                 val pathOnly = path.substringBefore("?")
                 val (code, body) = httpGet(
-                    host, port, pathOnly, effectivePin,
+                    host, port, pathOnly, effectiveToken,
                     connectTimeoutMs = 8_000, readTimeoutMs = 120_000
                 )
                 if (code !in 200..299) return@withContext null

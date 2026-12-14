@@ -154,7 +154,7 @@ fun WalkieTalkiePage(modifier: Modifier = Modifier) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Session PIN (both phones must match)",
+                    "Channel code (both phones must match) — NOT encrypted: anyone on this Wi-Fi can listen",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -165,7 +165,7 @@ fun WalkieTalkiePage(modifier: Modifier = Modifier) {
                     OutlinedTextField(
                         value = pinDraft,
                         onValueChange = { pinDraft = it.filter { ch -> ch.isDigit() }.take(4) },
-                        label = { Text("PIN") },
+                        label = { Text("Channel code") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -307,7 +307,7 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
     val localIp by discovery.localIp.collectAsState()
     val serverRunning by server.running.collectAsState()
     val serverStatus by server.status.collectAsState()
-    val serverPin by server.pin.collectAsState()
+    val serverToken by server.token.collectAsState()
     val localFiles by server.files.collectAsState()
 
     var selectedPeer by remember { mutableStateOf<LanPeer?>(null) }
@@ -316,7 +316,7 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
     var message by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf<String?>(null) }
     var manualIp by remember { mutableStateOf("") }
-    var remotePin by remember { mutableStateOf("") }
+    var remoteToken by remember { mutableStateOf("") }
 
     DisposableEffect(discovery, server) {
         server.refreshFileList()
@@ -340,14 +340,14 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
     fun loadRemote(ip: String) {
         scope.launch {
             remoteLoading = true
-            val pin = remotePin.trim()
-            if (pin.length != 6) {
+            val token = FileShareServer.normalizeToken(remoteToken)
+            if (token.length != FileShareServer.TOKEN_LENGTH) {
                 remoteFiles = emptyList()
                 remoteLoading = false
-                message = "Enter the host’s 6-digit PIN"
+                message = "Enter the host’s share token (XXXX-XXXX-XXXX-XXXX)"
                 return@launch
             }
-            remoteFiles = FileShareServer.listRemote(ip, pin)
+            remoteFiles = FileShareServer.listRemote(ip, token)
             remoteLoading = false
             message = if (remoteFiles.isEmpty()) {
                 AppStrings.get(R.string.t_3853d87b5d56)
@@ -385,15 +385,15 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
                 }
                 Text("IP: ${localIp ?: "—"}", style = MaterialTheme.typography.bodyMedium)
                 Text(serverStatus, style = MaterialTheme.typography.bodySmall)
-                if (serverPin != null) {
+                if (serverToken != null) {
                     Text(
-                        "Share PIN: $serverPin",
+                        "Share token: $serverToken",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "Peers need this PIN to list/download files",
+                        "Peers need this token to list/download files",
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -409,9 +409,9 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
                     }
                     OutlinedButton(
                         onClick = {
-                            val pin = serverPin
-                            val text = if (pin != null && localIp != null) {
-                                "PeaksTracker share\nIP: $localIp\nPIN: $pin\nhttp://$localIp:${LanUtils.FILE_SHARE_PORT}/?pin=$pin"
+                            val token = serverToken
+                            val text = if (token != null && localIp != null) {
+                                "PeaksTracker share\nIP: $localIp\nToken: $token\nhttp://$localIp:${LanUtils.FILE_SHARE_PORT}/?token=${FileShareServer.normalizeToken(token)}"
                             } else {
                                 serverStatus
                             }
@@ -452,9 +452,9 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
         Text(AppStrings.get(R.string.t_c10562a49cac), fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
-            value = remotePin,
-            onValueChange = { remotePin = it.filter { ch -> ch.isDigit() }.take(6) },
-            label = { Text("Host PIN (6 digits)") },
+            value = remoteToken,
+            onValueChange = { remoteToken = it.uppercase().take(19) },
+            label = { Text("Host share token") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -518,7 +518,7 @@ fun FileTransferPage(modifier: Modifier = Modifier) {
                                 "lan_downloads"
                             )
                             val file = FileShareServer.downloadTo(
-                                rf.url, dest, pin = remotePin.trim()
+                                rf.url, dest, token = remoteToken.trim()
                             ) { bytes ->
                                 downloadProgress = "${rf.name}: ${bytes / 1024} KB"
                             }

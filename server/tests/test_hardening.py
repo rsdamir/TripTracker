@@ -122,9 +122,11 @@ class TestGpxRobustness:
 class TestReportAutoHide:
     async def test_auto_hides_after_five_reports(self, client, make_auth_headers):
         tid, _ = await _make_trail(client, make_auth_headers)
-        for _ in range(5):
+        for i in range(5):
+            h = await make_auth_headers(f"reporter{i}", "pass12345")
             r = await client.post(
-                f"/trails/{tid}/report", json={"reason": "spam", "details": "x"}
+                f"/trails/{tid}/report", headers=h,
+                json={"reason": "spam", "details": "x"},
             )
             assert r.status_code == 200
         # hidden trails become 404 (and their GPX too), and vanish from the list

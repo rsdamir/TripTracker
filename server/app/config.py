@@ -24,6 +24,13 @@ PORT = int(os.environ.get("PEAKS_PORT", "8787"))
 # Limits
 MAX_GPX_BYTES = 8 * 1024 * 1024  # 8 MiB
 MAX_PHOTO_BYTES = 6 * 1024 * 1024
+MAX_IMAGE_PIXELS = int(os.environ.get("PEAKS_MAX_IMAGE_PIXELS", str(40_000_000)))
+# Tile/DEM proxy: per-object upstream cap + total on-disk cache cap.
+MAX_TILE_BYTES = int(os.environ.get("PEAKS_MAX_TILE_BYTES", str(2 * 1024 * 1024)))
+MAX_DEM_BYTES = int(os.environ.get("PEAKS_MAX_DEM_BYTES", str(4 * 1024 * 1024)))
+TILE_CACHE_MAX_BYTES = int(os.environ.get("PEAKS_TILE_CACHE_MAX_BYTES", str(512 * 1024 * 1024)))
+DEM_CACHE_MAX_BYTES = int(os.environ.get("PEAKS_DEM_CACHE_MAX_BYTES", str(512 * 1024 * 1024)))
+RATE_PROXY_IP_PER_MIN = int(os.environ.get("PEAKS_RATE_PROXY_IP_PER_MIN", "1200"))
 DEFAULT_NEAR_RADIUS_M = 50_000
 MAX_NEAR_RADIUS_M = 500_000
 MAX_LIST = 100
@@ -35,6 +42,10 @@ RATE_AUTH_USER_IP_PER_MIN = int(os.environ.get("PEAKS_RATE_AUTH_USER_IP_PER_MIN"
 RATE_AUTH_IP_PER_MIN = int(os.environ.get("PEAKS_RATE_AUTH_IP_PER_MIN", "50"))
 # Trail creation: per user
 RATE_TRAIL_CREATE_USER_PER_MIN = int(os.environ.get("PEAKS_RATE_TRAIL_CREATE_USER_PER_MIN", "20"))
+# Reports: authenticated, deduplicated, and rate-limited per user and IP.
+RATE_REPORT_USER_PER_MIN = int(os.environ.get("PEAKS_RATE_REPORT_USER_PER_MIN", "10"))
+RATE_REPORT_IP_PER_MIN = int(os.environ.get("PEAKS_RATE_REPORT_IP_PER_MIN", "30"))
+REPORT_AUTO_HIDE_DISTINCT_USERS = int(os.environ.get("PEAKS_REPORT_AUTO_HIDE_DISTINCT_USERS", "5"))
 # Photo upload: per user per trail and per user total
 MAX_PHOTOS_PER_TRAIL = int(os.environ.get("PEAKS_MAX_PHOTOS_PER_TRAIL", "20"))
 MAX_PHOTOS_PER_USER = int(os.environ.get("PEAKS_MAX_PHOTOS_PER_USER", "100"))
