@@ -588,6 +588,7 @@
     <string name="fmt_gps_acc">GPS: ±%1$dم</string>
     <string name="fmt_gps_acc_short">±%1$d م</string>
     <string name="fmt_strobe_hz">سرعت استروب: %1$.1f Hz</string>
+    <string name="strobe_photosensitivity_warning">هشدار حساسیت به نور: نور چشمک‌زن ممکن است در افراد مبتلا به صرع حساس به نور باعث تشنج شود. سرعت حداکثر ۳ هرتز است.</string>
     <string name="fmt_gps_unavailable">GPS در دسترس نیست — آخرین مختصات: %1$s</string>
     <string name="fmt_elev_m_asl">%1$d متر از سطح دریا</string>
     <string name="fmt_feet">%1$d فوت</string>

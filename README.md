@@ -15,7 +15,6 @@ Android hiking / peak-tracking app: OpenStreetMap (osmdroid), live peak search, 
 export ANDROID_HOME=/opt/android-sdk   # or your SDK path
 export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 
-cd /root/peaks-tracker
 ./gradlew assembleDebug
 # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -64,22 +63,16 @@ On hosts with ≥4 GB heap:
 ## Community API (this host)
 
 ```bash
-cd /root/peaks-tracker/server
+cd server
 ./run.sh
 # or: systemctl status peaks-community
-# → http://0.0.0.0:8787   docs: /docs   health: /health
-# reverse proxy (nginx): http://HOST:8780/  (port 80 is used by Caddy on this box)
+# health: /health (behind the reverse proxy in production)
 ```
 
 | | |
 |---|---|
 | **Public HTTPS** | **`https://peaks.doona.online/`** |
-| Fallback path | `https://doona.online/peaks-api/` |
-| API direct | `http://91.107.154.30:8787/` |
-| Nginx proxy | `http://91.107.154.30:8780/` |
-| Demo user | `demo` / `demo1234` |
 | Admin CLI | `server/scripts/admin.sh reports\|hide\|unhide\|delete` |
-| Admin token | `server/data/.admin_token` |
 
 Android default base URL:
 
@@ -92,7 +85,7 @@ Data lives in `server/data/` (copy this folder when migrating hosts). See `serve
 
 **Map layer:** nearby community trails load with geometry and draw as blue polylines; tap for card → Show on map. Toggle in drawer: Community layer on/off.
 
-**HTTPS / subdomain:** `peaks.doona.online` → Caddy (Let's Encrypt) → uvicorn `:8787`. DNS is Cloudflare A → origin, **DNS-only (grey cloud)** so LE and raw HTTPS work. Legacy path `https://doona.online/peaks-api/` still works.
+**HTTPS:** the public API is served over HTTPS behind a reverse proxy; the API process itself binds localhost only. Operational details (origin, ports, credentials, token locations) are intentionally not documented in this public README.
 
 ## Improvement plans
 

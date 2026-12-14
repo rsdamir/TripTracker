@@ -111,7 +111,7 @@ data class ToolsUiState(
     val sessionDistanceKm: Double = 0.0,
     val sessionCalories: Double = 0.0,
     /** Strobe half-period ms (phase 2 flashlight control). */
-    val strobeHalfMs: Long = 50L,
+    val strobeHalfMs: Long = 250L,
     val weather: com.peaks.tracker.data.model.WeatherSnapshot? = null,
     val weatherLoading: Boolean = false
 )

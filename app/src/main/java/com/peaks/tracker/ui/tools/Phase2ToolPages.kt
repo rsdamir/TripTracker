@@ -637,7 +637,7 @@ fun ScreenTorchPage(modifier: Modifier = Modifier) {
     var colorIndex by remember { mutableIntStateOf(0) }
     var strobe by remember { mutableStateOf(false) }
     var flashOn by remember { mutableStateOf(true) }
-    var hz by remember { mutableFloatStateOf(4f) }
+    var hz by remember { mutableFloatStateOf(2f) }
     var confirmStrobe by remember { mutableStateOf(false) }
     val keepScreenOn = strobe
     val view = LocalView.current
@@ -660,7 +660,8 @@ fun ScreenTorchPage(modifier: Modifier = Modifier) {
         if (!strobe) {
             flashOn = true
         } else {
-            val half = (500.0 / hz.coerceIn(1f, 12f)).toLong().coerceAtLeast(30L)
+            // Capped at 3 Hz for photosensitivity safety (WCAG flash threshold).
+            val half = (500.0 / hz.coerceIn(1f, 3f)).toLong().coerceAtLeast(167L)
             while (true) {
                 flashOn = true
                 delay(half)
@@ -704,8 +705,7 @@ fun ScreenTorchPage(modifier: Modifier = Modifier) {
             Slider(
                 value = hz,
                 onValueChange = { hz = it },
-                valueRange = 1f..12f,
-                enabled = strobe
+                valueRange = 1f..3f
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(

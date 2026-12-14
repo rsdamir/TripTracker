@@ -3,29 +3,29 @@
 Wikiloc-style trail catalog backend for PeaksTracker.
 
 - **Stack:** FastAPI · SQLite · JWT · local GPX/photo files
-- **Default bind:** `0.0.0.0:8787`
+- **Default bind:** `127.0.0.1:8787` (localhost only, behind a reverse proxy)
 - **Public HTTPS:** **`https://peaks.doona.online/`** (Caddy + Let's Encrypt)
-- **Legacy path:** `https://doona.online/peaks-api/` (still proxied)
 - **Data dir:** `server/data/` (DB + uploads) — easy to copy when migrating hosts
 
 ## Quick start
 
 ```bash
-cd /root/peaks-tracker/server
+cd server
 ./run.sh
 # or:
-# .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8787
+# .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8787
 ```
 
 Docs: http://HOST:8787/docs  
 Health: http://HOST:8787/health
 
-## Demo account (after seed)
+## Demo data (development only)
 
-| | |
-|---|---|
-| Username | `demo` |
-| Password | `demo1234` |
+Seeding is manual and never runs on server start or in production:
+
+```bash
+PEAKS_SEED_DEMO=1 PEAKS_DEMO_PASSWORD='<choose-a-long-password>' .venv/bin/python seed.py
+```
 
 ## Main endpoints
 
@@ -47,7 +47,7 @@ Health: http://HOST:8787/health
 
 ### Admin
 
-Token is auto-generated at `data/.admin_token` (or set `PEAKS_ADMIN_TOKEN`).
+Set the admin token out of band via `PEAKS_ADMIN_TOKEN`; never commit or publish it.
 
 ```bash
 ./scripts/admin.sh reports
@@ -77,7 +77,7 @@ TLS: point a domain at this host, then `certbot --nginx -d your.domain` and unco
 | Var | Default |
 |-----|---------|
 | `PEAKS_PORT` | `8787` |
-| `PEAKS_HOST` | `0.0.0.0` |
+| `PEAKS_HOST` | `127.0.0.1` |
 | `PEAKS_DATA_DIR` | `./data` |
 | `PEAKS_JWT_SECRET` | auto file in data dir |
 | `PEAKS_JWT_EXPIRE_DAYS` | `30` |

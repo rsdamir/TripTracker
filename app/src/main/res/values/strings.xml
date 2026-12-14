@@ -603,6 +603,7 @@
     <string name="fmt_gps_acc">GPS: ±%1$d m</string>
     <string name="fmt_gps_acc_short">±%1$d m</string>
     <string name="fmt_strobe_hz">Strobe speed: %1$.1f Hz</string>
+    <string name="strobe_photosensitivity_warning">Photosensitivity warning: flashing lights may trigger seizures in people with photosensitive epilepsy. Speed is capped at 3 Hz.</string>
     <string name="fmt_gps_unavailable">GPS unavailable — last coords: %1$s</string>
     <string name="fmt_elev_m_asl">%1$d m above sea level</string>
     <string name="fmt_feet">%1$d ft</string>

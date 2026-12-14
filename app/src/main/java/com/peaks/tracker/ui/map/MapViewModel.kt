@@ -220,7 +220,11 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             // Prefer the live holder (config-change: last ~5s may not be in Room yet).
             val activeTrack = container.liveActiveTrack.value
                 ?: trackRepository.getActiveTrack()
-            if (activeTrack != null) {
+            // Do not overwrite a recording the user already started while
+            // recovery was still reading from Room.
+            if (activeTrack != null && !_uiState.value.isTracking &&
+                _uiState.value.currentTrack == null
+            ) {
                 _uiState.update {
                     it.copy(isTracking = true, currentTrack = activeTrack)
                 }
@@ -1223,6 +1227,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startTracking(peakName: String? = null) {
+        // Double-tap / stale UI state must not start a second recording.
+        if (_uiState.value.isTracking || _uiState.value.currentTrack != null) return
         val s = _uiState.value
         val g = _gpsHud.value
         val defaultName = "Track ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date())}"
@@ -1299,6 +1305,7 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun stopTracking() {
+        if (!_uiState.value.isTracking) return
         val track = _uiState.value.currentTrack ?: return
         val fallbackName =
             "Track ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(track.startTime))}"
@@ -1322,9 +1329,8 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
                 bearingToTarget = null
             )
         }
-        viewModelScope.launch {
-            trackRepository.saveActiveTrack(null)
-        }
+        // saveTrack above replaces this row as inactive; a separate
+        // clear-active call could race and clear a newly started track.
         TrackingLocationService.stop(getApplication())
     }
 
@@ -1343,7 +1349,9 @@ class MapViewModel(application: Application) : AndroidViewModel(application) {
             // Keep the live holder populated so notification Stop still has the
             // last ~5s if the ViewModel dies while FGS continues (config change).
             publishLiveActive(track)
-            viewModelScope.launch {
+            // viewModelScope is cancelled during clearing; flush on the
+            // app scope so the last waypoints actually reach Room.
+            container.appScope.launch {
                 trackRepository.saveActiveTrack(track)
             }
             // Keep FGS running if recording continues after ViewModel clear (config change).

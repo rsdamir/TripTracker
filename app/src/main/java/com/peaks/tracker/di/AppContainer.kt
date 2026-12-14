@@ -29,6 +29,9 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
     private val coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /** App-scoped work that must outlive a ViewModel (e.g. final track flush). */
+    val appScope: CoroutineScope get() = coroutineScope
+
     val prefs: PrefsManager by lazy { PrefsManager(appContext) }
     val trackRepository: TrackRepository by lazy { TrackRepository(appContext, coroutineScope) }
     val peakRepository: PeakRepository by lazy { PeakRepository(appContext) }
