@@ -27,6 +27,20 @@
     <string name="cat_camera">دوربین و صدا</string>
     <string name="cat_lan">شبکه محلی (آفلاین)</string>
     <string name="cat_utils">ابزارهای کاربردی</string>
+    <string name="tracking_channel_name">ضبط مسیر</string>
+    <string name="tracking_channel_desc">هنگام ضبط مسیر، GPS را فعال نگه می‌دارد</string>
+    <string name="tracking_notif_title">در حال ضبط مسیر</string>
+    <string name="tracking_notif_body">تریپ‌ترکر در حال ضبط مسیر شماست</string>
+    <string name="tracking_action_stop">توقف سرویس</string>
+    <string name="compass_description">قطب‌نما، %1$d درجه</string>
+    <string name="language_partial">جزئی</string>
+    <string name="a11y_back">برگشت</string>
+    <string name="a11y_refresh">تازه‌سازی</string>
+    <string name="a11y_close">بستن</string>
+    <string name="a11y_logout">خروج از حساب</string>
+    <string name="a11y_walkie_ptt">دکمه صحبت. برای شروع صحبت دوبار ضربه بزنید و برای پایان دوباره دوبار ضربه بزنید؛ یا نگه دارید.</string>
+    <string name="a11y_walkie_talking">در حال صحبت</string>
+    <string name="a11y_walkie_idle">در حال صحبت نیست</string>
     <string name="language">زبان</string>
     <string name="appearance">ظاهر</string>
     <string name="color_palette">تم رنگی</string>
@@ -162,7 +176,7 @@
     <string name="t_1f5f5046a28f">دانلود لغو شد</string>
     <string name="t_1f95d75983eb">ویکی‌پدیا</string>
     <string name="t_1fc3a2bfdec2">وای‌فای توصیه می‌شود.</string>
-    <string name="t_204d9de74c69">وضعیت: $status</string>
+    <string name="t_204d9de74c69">وضعیت: %1$s</string>
     <string name="t_21aaacba5888">نتیجه</string>
     <string name="t_221f0aceef21">چراغ‌قوه در این دستگاه موجود نیست</string>
     <string name="t_22d6c3b68ed4">ارتفاع</string>
@@ -333,7 +347,7 @@
     <string name="t_81277c1bd579">IP شما</string>
     <string name="t_815aaa7a2c42">قطب‌نمای دیجیتال</string>
     <string name="t_81dea32e34cb">نوع شبکه</string>
-    <string name="t_820bbd001852">پیشرفت: $progressPct٪</string>
+    <string name="t_820bbd001852">پیشرفت: %1$d٪</string>
     <string name="t_8263bc3931c1">حداکثر سرعت</string>
     <string name="t_83144fceb187">نقطه A (مبدا)</string>
     <string name="t_83cd5008c394">شعاع ۱۲ کیلومتر، زوم ۱۰–۱۴. نیاز به اینترنت.</string>
@@ -361,7 +375,7 @@
     <string name="t_9022285cd3dc">اتمسفر (atm)</string>
     <string name="t_90782c761197">Strobe — چشمک سریع</string>
     <string name="t_90bc2b4ead43">باتری کمتر از فلش · سیگنال شبانه با رنگ</string>
-    <string name="t_912da4c965aa">مسیر تا $peakName</string>
+    <string name="t_912da4c965aa">مسیر تا %1$s</string>
     <string name="t_921f8dadabdc">زوم دیجیتال روی دوربین عقب — برای نوشته‌های ریز و جزئیات</string>
     <string name="t_92445645bc76">ابزارهای کلاسیک</string>
     <string name="t_926e55e6f522">متر/فوت · کیلومتر/مایل</string>
@@ -388,7 +402,7 @@
     <string name="t_a0b307072d1e">ادامه دانلود در پس‌زمینه…</string>
     <string name="t_a11331e08b49">اندازه‌گیری…</string>
     <string name="t_a1e2ce5fd32d">بازنشانی</string>
-    <string name="t_a1fd7a053e3e">$progressSec / $measureDurationSec ثانیه</string>
+    <string name="t_a1fd7a053e3e">%1$d / %2$d ثانیه</string>
     <string name="t_a21ad64c26f1">خروجی GPX</string>
     <string name="t_a2cc355a9382">بر اساس موقعیت فعلی</string>
     <string name="t_a37fb5d2690c">عادی — روشن ثابت</string>
@@ -416,7 +430,7 @@
     <string name="t_adc7128a20a0">شدت صدا (dB)</string>
     <string name="t_addba093d908">تاریخ</string>
     <string name="t_adf07fd1c4b8">فایل GPX نامعتبر است یا نقطه ندارد</string>
-    <string name="t_ae5547cdcd4c">مسیر تا $it</string>
+    <string name="t_ae5547cdcd4c">مسیر تا %1$s</string>
     <string name="t_ae6ae38057c1">پاک کردن</string>
     <string name="t_af2db162f8c2">Beacon — سیگنال آهسته</string>
     <string name="t_af97532e0374">ترکینگ را از نقشه شروع کنید یا فایل GPX اضافه کنید</string>
@@ -451,7 +465,7 @@
     <string name="t_c063393baf66">نور تمام‌صفحه بدون فلش سخت‌افزاری</string>
     <string name="t_c10562a49cac">دریافت از گوشی دیگر</string>
     <string name="t_c19c8eea6145">مسافت تقریبی</string>
-    <string name="t_c2fdcbbef004">دانلود نقشه $name</string>
+    <string name="t_c2fdcbbef004">دانلود نقشه %1$s</string>
     <string name="t_c38533cd3a13">Wi‑Fi و شبکه موبایل</string>
     <string name="t_c3c35969c138">دستگاه‌های نزدیک</string>
     <string name="t_c549058bc309">مسیر بدون نام</string>
@@ -519,7 +533,7 @@
     <string name="t_f14eef424bed">موقعیت من (My Pin)</string>
     <string name="t_f19dbab2cabd">روشن / تاریک / سیستم · دانلود آفلاین</string>
     <string name="t_f2578713aadf">به‌زودی</string>
-    <string name="t_f3111e0830f9">$done از $total آماده</string>
+    <string name="t_f3111e0830f9">%1$d از %2$d آماده</string>
     <string name="t_f53895a2e4b5">سرعت و زمان بر کیلومتر</string>
     <string name="t_f558ce8e08c6">دانلود ناموفق</string>
     <string name="t_f62cc23e0153">سفید</string>
@@ -655,6 +669,11 @@
     <string name="community_publish">انتشار در جامعه</string>
     <string name="community_publish_title">انتشار مسیر</string>
     <string name="community_publish_desc">توضیح (اختیاری)</string>
+    <string name="community_visibility">چه کسی این مسیر را ببیند؟</string>
+    <string name="community_visibility_private">خصوصی</string>
+    <string name="community_visibility_unlisted">محدود</string>
+    <string name="community_visibility_public">عمومی</string>
+    <string name="community_visibility_hint">پیش‌فرض «محدود» است: فقط کسی که لینک را دارد می‌تواند آن را باز کند. در انتشار محدود و عمومی، ۲۰۰ متر اول و آخر مسیر بریده و مختصات گرد می‌شود تا نقطه شروع و پایان دقیق شما خصوصی بماند.</string>
     <string name="community_activity_hiking">کوهپیمایی</string>
     <string name="community_activity_mountaineering">کوهنوردی</string>
     <string name="community_activity_walking">پیاده‌روی</string>

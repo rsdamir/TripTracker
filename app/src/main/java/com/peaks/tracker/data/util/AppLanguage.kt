@@ -14,16 +14,22 @@ enum class AppLanguage(
     val tag: String,
     val englishName: String,
     val nativeName: String,
-    val rtl: Boolean = false
+    val rtl: Boolean = false,
+    /**
+     * Translation covers only a small subset of strings (51 of ~737);
+     * the rest falls back to English. Labeled "partial" in the language
+     * picker so users are not misled, and never auto-picked on first run.
+     */
+    val partial: Boolean = false
 ) {
     ENGLISH("en", "English", "English"),
     PERSIAN("fa", "Persian", "فارسی", rtl = true),
-    ARABIC("ar", "Arabic", "العربية", rtl = true),
-    HEBREW("he", "Hebrew", "עברית", rtl = true),
-    RUSSIAN("ru", "Russian", "Русский"),
-    CHINESE("zh", "Chinese", "中文"),
-    HINDI("hi", "Hindi", "हिन्दी"),
-    URDU("ur", "Urdu", "اردو", rtl = true);
+    ARABIC("ar", "Arabic", "العربية", rtl = true, partial = true),
+    HEBREW("he", "Hebrew", "עברית", rtl = true, partial = true),
+    RUSSIAN("ru", "Russian", "Русский", partial = true),
+    CHINESE("zh", "Chinese", "中文", partial = true),
+    HINDI("hi", "Hindi", "हिन्दी", partial = true),
+    URDU("ur", "Urdu", "اردو", rtl = true, partial = true);
 
     fun toLocale(): Locale = when (this) {
         CHINESE -> Locale.SIMPLIFIED_CHINESE
@@ -48,7 +54,10 @@ enum class AppLanguage(
                 Locale.getDefault()
             }
             val lang = device?.language ?: return ENGLISH
-            return fromTag(lang)
+            val detected = fromTag(lang)
+            // Do not silently land a first-run user in a mostly-English
+            // partial translation; they can still pick it explicitly.
+            return if (detected.partial) ENGLISH else detected
         }
     }
 }

@@ -2,9 +2,6 @@ package com.peaks.tracker.data.util
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.util.Log
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import com.peaks.tracker.ui.theme.ColorPalette
 import com.peaks.tracker.ui.theme.ThemeMode
 import org.json.JSONArray
@@ -12,32 +9,24 @@ import org.json.JSONArray
 /**
  * Preferences: theme, language, map widgets, SOS, checklist, onboarding.
  * SharedPreferences file is excluded from cloud backup (see backup_rules.xml).
- * Community JWT lives in [EncryptedSharedPreferences] when available.
+ * Community JWT lives in [TokenVault] (Android Keystore AES-GCM, no
+ * plaintext fallback).
  */
 class PrefsManager(context: Context) {
     private val appContext = context.applicationContext
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    /** AES-GCM vault for auth secrets; falls back to plain prefs if Keystore fails. */
-    private val securePrefs: SharedPreferences by lazy { createSecurePrefs() }
-
-    private fun createSecurePrefs(): SharedPreferences {
-        return try {
-            val masterKey = MasterKey.Builder(appContext)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                appContext,
-                SECURE_PREFS_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "EncryptedSharedPreferences unavailable; using plain prefs", e)
-            prefs
+    private val tokenVault: TokenVault by lazy {
+        // One-time cleanup of the old security-crypto store. Its contents
+        // cannot be read without the removed alpha library, so a previously
+        // signed-in user logs in once more; nothing sensitive is kept.
+        try {
+            appContext.deleteSharedPreferences(LEGACY_SECURE_PREFS_NAME)
+        } catch (_: Exception) {
+            // Best effort only.
         }
+        TokenVault(appContext)
     }
 
     var themeMode: ThemeMode
@@ -159,22 +148,17 @@ class PrefsManager(context: Context) {
      */
     var communityAuthToken: String?
         get() {
-            val secure = securePrefs.getString(KEY_COMMUNITY_TOKEN, null)
-            if (!secure.isNullOrBlank()) return secure
+            tokenVault.get()?.let { return it }
             val legacy = prefs.getString(KEY_COMMUNITY_TOKEN, null)
             if (!legacy.isNullOrBlank()) {
-                // one-shot migrate into vault
+                // one-shot migrate legacy plaintext into the vault
                 communityAuthToken = legacy
-                prefs.edit().remove(KEY_COMMUNITY_TOKEN).apply()
                 return legacy
             }
             return null
         }
         set(value) {
-            securePrefs.edit().apply {
-                if (value.isNullOrBlank()) remove(KEY_COMMUNITY_TOKEN)
-                else putString(KEY_COMMUNITY_TOKEN, value)
-            }.apply()
+            tokenVault.put(value)
             // wipe any leftover plaintext
             if (prefs.contains(KEY_COMMUNITY_TOKEN)) {
                 prefs.edit().remove(KEY_COMMUNITY_TOKEN).apply()
@@ -273,9 +257,8 @@ class PrefsManager(context: Context) {
     }
 
     companion object {
-        private const val TAG = "PrefsManager"
         private const val PREFS_NAME = "peaks_prefs"
-        private const val SECURE_PREFS_NAME = "peaks_secure_prefs"
+        private const val LEGACY_SECURE_PREFS_NAME = "peaks_secure_prefs"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_PALETTE = "color_palette"
         private const val KEY_LANGUAGE = "app_language"

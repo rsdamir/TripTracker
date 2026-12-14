@@ -46,6 +46,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.peaks.tracker.R
+import com.peaks.tracker.ui.i18n.AppStrings
 import com.peaks.tracker.ui.theme.EmergencyRed
 
 @Composable
@@ -135,7 +137,7 @@ fun PeakTopBar(
         navigationIcon = {
             if (onBack != null) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = AppStrings.get(R.string.a11y_back))
                 }
             }
         },

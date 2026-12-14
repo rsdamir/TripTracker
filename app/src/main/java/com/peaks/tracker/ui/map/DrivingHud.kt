@@ -156,7 +156,7 @@ fun DriveInstructionBar(
             )
         }
         IconButton(onClick = onStop) {
-            Icon(Icons.Filled.Close, contentDescription = null, tint = Color.White)
+            Icon(Icons.Filled.Close, contentDescription = AppStrings.get(R.string.a11y_close), tint = Color.White)
         }
     }
 }

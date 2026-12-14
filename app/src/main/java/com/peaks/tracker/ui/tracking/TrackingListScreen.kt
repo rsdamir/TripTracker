@@ -27,6 +27,7 @@ import com.peaks.tracker.ui.components.EmptyState
 import com.peaks.tracker.ui.components.IconBadge
 import com.peaks.tracker.ui.components.PeakTopBar
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -219,7 +220,7 @@ fun TrackingListScreen(
             busy = publishBusy,
             loggedIn = communityRepo.isLoggedIn,
             onDismiss = { if (!publishBusy) publishTrack = null },
-            onPublish = { title, desc, activity, difficulty ->
+            onPublish = { title, desc, activity, difficulty, visibility ->
                 scope.launch {
                     publishBusy = true
                     val result = communityRepo.publishTrack(
@@ -227,7 +228,8 @@ fun TrackingListScreen(
                         title = title,
                         description = desc,
                         activity = activity,
-                        difficulty = difficulty
+                        difficulty = difficulty,
+                        visibility = visibility
                     )
                     publishBusy = false
                     result.fold(
@@ -251,12 +253,16 @@ private fun PublishTrailDialog(
     busy: Boolean,
     loggedIn: Boolean,
     onDismiss: () -> Unit,
-    onPublish: (title: String, desc: String, activity: String, difficulty: String) -> Unit
+    onPublish: (title: String, desc: String, activity: String, difficulty: String, visibility: String) -> Unit
 ) {
-    var title by remember(track.id) { mutableStateOf(track.name) }
-    var desc by remember { mutableStateOf("") }
-    var activity by remember { mutableStateOf("hiking") }
-    var difficulty by remember { mutableStateOf("moderate") }
+    var title by rememberSaveable(track.id) { mutableStateOf(track.name) }
+    var desc by rememberSaveable { mutableStateOf("") }
+    var activity by rememberSaveable { mutableStateOf("hiking") }
+    var difficulty by rememberSaveable { mutableStateOf("moderate") }
+    // Safer default: unlisted, not public (see PublishPrivacy).
+    var visibility by rememberSaveable {
+        mutableStateOf(com.peaks.tracker.data.util.PublishPrivacy.DEFAULT_VISIBILITY)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -296,6 +302,31 @@ private fun PublishTrailDialog(
                         )
                     }
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    AppStrings.get(R.string.community_visibility),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(
+                        "private" to R.string.community_visibility_private,
+                        "unlisted" to R.string.community_visibility_unlisted,
+                        "public" to R.string.community_visibility_public
+                    ).forEach { (value, labelRes) ->
+                        FilterChip(
+                            selected = visibility == value,
+                            onClick = { visibility = value },
+                            label = { Text(AppStrings.get(labelRes)) }
+                        )
+                    }
+                }
+                Text(
+                    AppStrings.get(R.string.community_visibility_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("easy", "moderate", "difficult", "very_difficult").forEach { d ->
                         FilterChip(
@@ -310,7 +341,7 @@ private fun PublishTrailDialog(
         confirmButton = {
             Button(
                 enabled = loggedIn && !busy && track.waypoints.size >= 2 && title.isNotBlank(),
-                onClick = { onPublish(title, desc, activity, difficulty) }
+                onClick = { onPublish(title, desc, activity, difficulty, visibility) }
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp))
                 else Text(AppStrings.get(R.string.community_publish))

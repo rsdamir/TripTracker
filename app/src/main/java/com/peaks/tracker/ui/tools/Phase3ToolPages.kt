@@ -1,5 +1,11 @@
 package com.peaks.tracker.ui.tools
 import com.peaks.tracker.ui.i18n.AppStrings
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.peaks.tracker.R
 import androidx.compose.ui.res.stringResource
 
@@ -138,7 +144,7 @@ fun WalkieTalkiePage(modifier: Modifier = Modifier) {
         ) {
             Column(modifier.padding(12.dp)) {
                 Text(AppStrings.get(R.string.fmt_ip_this_device, localIp ?: "—"), fontWeight = FontWeight.SemiBold)
-                Text(AppStrings.get(R.string.t_204d9de74c69), style = MaterialTheme.typography.bodySmall)
+                Text(AppStrings.get(R.string.t_204d9de74c69, status), style = MaterialTheme.typography.bodySmall)
                 Text(
                     when {
                         talking -> AppStrings.get(R.string.t_3e46f8e39454)
@@ -247,11 +253,30 @@ fun WalkieTalkiePage(modifier: Modifier = Modifier) {
             selected != null && hasMic -> Color(0xFF1565C0)
             else -> Color.Gray
         }
+        val pttLabel = AppStrings.get(R.string.a11y_walkie_ptt)
+        val pttState = AppStrings.get(
+            if (talking) R.string.a11y_walkie_talking else R.string.a11y_walkie_idle
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(120.dp)
                 .background(pttColor, RoundedCornerShape(24.dp))
+                // TalkBack cannot press-and-hold: expose the PTT as a button
+                // whose activation toggles talking on/off.
+                .semantics {
+                    contentDescription = pttLabel
+                    stateDescription = pttState
+                    role = Role.Button
+                    onClick {
+                        if (selected != null && hasMic) {
+                            if (talking) walkie.stopTalking() else walkie.startTalking()
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                }
                 .pointerInput(selected, hasMic) {
                     detectTapGestures(
                         onPress = {

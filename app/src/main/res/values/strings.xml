@@ -27,6 +27,14 @@
     <string name="cat_camera">Camera &amp; Sound</string>
     <string name="cat_lan">LAN (Offline)</string>
     <string name="cat_utils">Utilities</string>
+    <string name="language_partial">partial</string>
+    <string name="a11y_back">Back</string>
+    <string name="a11y_refresh">Refresh</string>
+    <string name="a11y_close">Close</string>
+    <string name="a11y_logout">Log out</string>
+    <string name="a11y_walkie_ptt">Push to talk. Double-tap to start talking, double-tap again to stop. Or press and hold.</string>
+    <string name="a11y_walkie_talking">Talking now</string>
+    <string name="a11y_walkie_idle">Not talking</string>
     <string name="language">Language</string>
     <string name="appearance">Appearance</string>
     <string name="color_palette">Color theme</string>
@@ -177,7 +185,7 @@
     <string name="t_1f5f5046a28f">Download cancelled</string>
     <string name="t_1f95d75983eb">Wikipedia</string>
     <string name="t_1fc3a2bfdec2">Wi‑Fi recommended.</string>
-    <string name="t_204d9de74c69">Status: $status</string>
+    <string name="t_204d9de74c69">Status: %1$s</string>
     <string name="t_21aaacba5888">Result</string>
     <string name="t_221f0aceef21">Flashlight not available on this device</string>
     <string name="t_22d6c3b68ed4">Elevation</string>
@@ -348,7 +356,7 @@
     <string name="t_81277c1bd579">Your IP</string>
     <string name="t_815aaa7a2c42">Digital compass</string>
     <string name="t_81dea32e34cb">Network type</string>
-    <string name="t_820bbd001852">Progress: $progressPct%</string>
+    <string name="t_820bbd001852">Progress: %1$d%%</string>
     <string name="t_8263bc3931c1">Max speed</string>
     <string name="t_83144fceb187">Point A (start)</string>
     <string name="t_83cd5008c394">12 km radius, zoom 10–14. Needs internet.</string>
@@ -376,7 +384,7 @@
     <string name="t_9022285cd3dc">Atmosphere (atm)</string>
     <string name="t_90782c761197">Strobe — fast blink</string>
     <string name="t_90bc2b4ead43">Uses less battery than flash · night signal by color</string>
-    <string name="t_912da4c965aa">Route to $peakName</string>
+    <string name="t_912da4c965aa">Route to %1$s</string>
     <string name="t_921f8dadabdc">Digital zoom on rear camera — fine text and details</string>
     <string name="t_92445645bc76">Classic tools</string>
     <string name="t_926e55e6f522">m/ft · km/mi</string>
@@ -403,7 +411,7 @@
     <string name="t_a0b307072d1e">Resuming download in background…</string>
     <string name="t_a11331e08b49">Measuring…</string>
     <string name="t_a1e2ce5fd32d">Reset</string>
-    <string name="t_a1fd7a053e3e">$progressSec / $measureDurationSec s</string>
+    <string name="t_a1fd7a053e3e">%1$d / %2$d s</string>
     <string name="t_a21ad64c26f1">Export GPX</string>
     <string name="t_a2cc355a9382">Based on current location</string>
     <string name="t_a37fb5d2690c">Steady on</string>
@@ -431,7 +439,7 @@
     <string name="t_adc7128a20a0">Sound level (dB)</string>
     <string name="t_addba093d908">Date</string>
     <string name="t_adf07fd1c4b8">Invalid GPX or no points</string>
-    <string name="t_ae5547cdcd4c">Route to $it</string>
+    <string name="t_ae5547cdcd4c">Route to %1$s</string>
     <string name="t_ae6ae38057c1">Clear</string>
     <string name="t_af2db162f8c2">Beacon — slow signal</string>
     <string name="t_af97532e0374">Start tracking on the map or import a GPX file</string>
@@ -466,7 +474,7 @@
     <string name="t_c063393baf66">Full-screen light without hardware flash</string>
     <string name="t_c10562a49cac">Receive from another phone</string>
     <string name="t_c19c8eea6145">Approx. distance</string>
-    <string name="t_c2fdcbbef004">Downloading map $name</string>
+    <string name="t_c2fdcbbef004">Downloading map %1$s</string>
     <string name="t_c38533cd3a13">Wi‑Fi and mobile network</string>
     <string name="t_c3c35969c138">Nearby devices</string>
     <string name="t_c549058bc309">Untitled track</string>
@@ -534,7 +542,7 @@
     <string name="t_f14eef424bed">My location (My Pin)</string>
     <string name="t_f19dbab2cabd">Light / dark / system · offline maps</string>
     <string name="t_f2578713aadf">Coming soon</string>
-    <string name="t_f3111e0830f9">$done of $total ready</string>
+    <string name="t_f3111e0830f9">%1$d of %2$d ready</string>
     <string name="t_f53895a2e4b5">Speed and time per km</string>
     <string name="t_f558ce8e08c6">Download failed</string>
     <string name="t_f62cc23e0153">White</string>
@@ -670,6 +678,11 @@
     <string name="community_publish">Publish to community</string>
     <string name="community_publish_title">Publish trail</string>
     <string name="community_publish_desc">Description (optional)</string>
+    <string name="community_visibility">Who can see this trail?</string>
+    <string name="community_visibility_private">Private</string>
+    <string name="community_visibility_unlisted">Unlisted</string>
+    <string name="community_visibility_public">Public</string>
+    <string name="community_visibility_hint">Unlisted is the default: only people with the link can open it. For unlisted and public trails the first and last 200 m of the route are cut and coordinates are rounded, so your exact start and finish stay private.</string>
     <string name="community_activity_hiking">Hiking</string>
     <string name="community_activity_mountaineering">Mountaineering</string>
     <string name="community_activity_walking">Walking</string>

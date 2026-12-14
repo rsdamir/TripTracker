@@ -172,7 +172,6 @@ dependencies {
     implementation(libs.okhttp.logging.interceptor)
 
     // Encrypted JWT storage for community auth
-    implementation(libs.androidx.security.crypto)
 
     // Community trail photos
     implementation(libs.coil.compose)

@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -62,6 +62,7 @@ import com.peaks.tracker.ui.components.EmptyState
 import com.peaks.tracker.ui.components.IconBadge
 import com.peaks.tracker.ui.components.PeakTopBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -121,15 +122,15 @@ fun CommunityTrailsScreen(
                 onBack = onBack,
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = null)
+                        Icon(Icons.Filled.Refresh, contentDescription = AppStrings.get(R.string.a11y_refresh))
                     }
                     if (state.isLoggedIn) {
                         IconButton(onClick = { viewModel.logout() }) {
-                            Icon(Icons.Filled.Logout, contentDescription = null)
+                            Icon(Icons.Filled.Logout, contentDescription = AppStrings.get(R.string.a11y_logout))
                         }
                     } else {
                         IconButton(onClick = { showAuth = true }) {
-                            Icon(Icons.Filled.Login, contentDescription = null)
+                            Icon(Icons.Filled.Login, contentDescription = AppStrings.get(R.string.community_login))
                         }
                     }
                 }
@@ -439,7 +440,7 @@ private fun TrailDetailDialog(
                 Modifier
                     .fillMaxWidth()
                     .height(420.dp)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             ) {
                 Text(
                     "${trail.author?.display_name ?: trail.author?.username ?: ""} · " +
@@ -575,7 +576,7 @@ private fun AuthDialog(
     onLogin: (String, String) -> Unit,
     onRegister: (String, String, String?) -> Unit
 ) {
-    var username by remember { mutableStateOf("") }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var display by remember { mutableStateOf("") }
     var isRegister by remember { mutableStateOf(false) }

@@ -8,7 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -334,7 +335,7 @@ private fun ToolsHub(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -729,7 +730,7 @@ private fun FlashlightPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -824,7 +825,7 @@ private fun SosPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -945,7 +946,7 @@ private fun DistancePage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1056,7 +1057,7 @@ private fun AltimeterPage(modifier: Modifier = Modifier, state: ToolsUiState) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -1159,7 +1160,7 @@ private fun SunPage(modifier: Modifier = Modifier, state: ToolsUiState) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1236,7 +1237,7 @@ private fun ChecklistPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1245,7 +1246,7 @@ private fun ChecklistPage(
             modifier = Modifier.fillMaxWidth()
         )
         Text(
-            AppStrings.get(R.string.t_f3111e0830f9),
+            AppStrings.get(R.string.t_f3111e0830f9, done, total),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
@@ -1370,7 +1371,7 @@ private fun SettingsPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -1379,7 +1380,16 @@ private fun SettingsPage(
             FilterChip(
                 selected = language == lang,
                 onClick = { onLanguageChange(lang) },
-                label = { Text("${lang.nativeName} (${lang.englishName})") },
+                label = {
+                    Text(
+                        if (lang.partial) {
+                            "${lang.nativeName} (${lang.englishName} · " +
+                                stringResource(R.string.language_partial) + ")"
+                        } else {
+                            "${lang.nativeName} (${lang.englishName})"
+                        }
+                    )
+                },
                 modifier = Modifier.fillMaxWidth()
             )
         }

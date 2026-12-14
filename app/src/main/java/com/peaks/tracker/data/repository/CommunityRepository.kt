@@ -16,13 +16,17 @@ import com.peaks.tracker.data.model.CommunityTrail
 import com.peaks.tracker.data.model.CommunityUser
 import com.peaks.tracker.data.model.Track
 import com.peaks.tracker.data.util.GpxExporter
+import com.peaks.tracker.data.util.PhotoSanitizer
+import com.peaks.tracker.data.util.PublishPrivacy
 import com.peaks.tracker.data.util.PrefsManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
 /**
- * Community trails: login, browse, publish local tracks as public GPX.
+ * Community trails: login, browse, publish local tracks as GPX.
+ * Publishing defaults to unlisted and shapes the track for privacy
+ * (see [PublishPrivacy]); photos are EXIF-stripped before upload.
  */
 class CommunityRepository(
     context: Context,
@@ -127,12 +131,15 @@ class CommunityRepository(
         description: String = "",
         activity: String = "hiking",
         difficulty: String = "moderate",
-        visibility: String = "public"
+        visibility: String = PublishPrivacy.DEFAULT_VISIBILITY
     ): Result<CommunityTrail> = withContext(Dispatchers.IO) {
         runCatching {
             if (!isLoggedIn) error("Login required")
             if (track.waypoints.size < 2) error("Track needs at least 2 points")
-            val gpx = GpxExporter.toGpx(track)
+            // Trim route ends and round coordinates before anything leaves
+            // the device (private trails are uploaded unchanged).
+            val safeTrack = PublishPrivacy.sanitize(track, visibility)
+            val gpx = GpxExporter.toGpx(safeTrack)
             val peak = track.peakName
             api().publishTrail(
                 title = CommunityApiFactory.textPart(title.ifBlank { track.name }),
@@ -142,7 +149,7 @@ class CommunityRepository(
                 visibility = CommunityApiFactory.textPart(visibility),
                 peakName = peak?.let { CommunityApiFactory.textPart(it) },
                 gpx = CommunityApiFactory.gpxPart(
-                    GpxExporter.fileName(track),
+                    GpxExporter.fileName(safeTrack),
                     gpx
                 )
             )
@@ -182,14 +189,13 @@ class CommunityRepository(
     ): Result<com.peaks.tracker.data.model.CommunityPhoto> = withContext(Dispatchers.IO) {
         runCatching {
             if (!isLoggedIn) error("Login required")
-            val tmp = java.io.File(appContext.cacheDir, "upload_$filename")
-            tmp.writeBytes(imageBytes)
+            // Strip EXIF (GPS/device) on the client; never upload originals.
+            val clean = PhotoSanitizer.sanitize(imageBytes, filename)
+                ?: error("Could not process photo")
+            val tmp = java.io.File(appContext.cacheDir, "upload_${clean.filename}")
+            tmp.writeBytes(clean.bytes)
             try {
-                val mime = when {
-                    filename.endsWith(".png", true) -> "image/png"
-                    else -> "image/jpeg"
-                }
-                api().uploadPhoto(trailId, CommunityApiFactory.photoPart(tmp, mime))
+                api().uploadPhoto(trailId, CommunityApiFactory.photoPart(tmp, clean.mime))
             } finally {
                 tmp.delete()
             }

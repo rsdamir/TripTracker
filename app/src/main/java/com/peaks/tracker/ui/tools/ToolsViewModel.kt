@@ -424,8 +424,8 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
         val s = _uiState.value
         _uiState.update {
             it.copy(
-                pointALat = String.format("%.6f", s.userLat),
-                pointALon = String.format("%.6f", s.userLon),
+                pointALat = String.format(java.util.Locale.US, "%.6f", s.userLat),
+                pointALon = String.format(java.util.Locale.US, "%.6f", s.userLon),
                 elevA = s.userAltitude?.toInt()?.toString() ?: it.elevA
             )
         }
@@ -436,8 +436,8 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
         val s = _uiState.value
         _uiState.update {
             it.copy(
-                pointBLat = String.format("%.6f", s.userLat),
-                pointBLon = String.format("%.6f", s.userLon),
+                pointBLat = String.format(java.util.Locale.US, "%.6f", s.userLat),
+                pointBLon = String.format(java.util.Locale.US, "%.6f", s.userLon),
                 elevB = s.userAltitude?.toInt()?.toString() ?: it.elevB
             )
         }
@@ -468,10 +468,10 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun recomputeDistance() {
         val s = _uiState.value
-        val lat1 = s.pointALat.toDoubleOrNull()
-        val lon1 = s.pointALon.toDoubleOrNull()
-        val lat2 = s.pointBLat.toDoubleOrNull()
-        val lon2 = s.pointBLon.toDoubleOrNull()
+        val lat1 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.pointALat)
+        val lon1 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.pointALon)
+        val lat2 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.pointBLat)
+        val lon2 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.pointBLon)
         if (lat1 == null || lon1 == null || lat2 == null || lon2 == null) {
             _uiState.update {
                 it.copy(
@@ -487,8 +487,8 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
         val dist = GeoUtils.haversineMeters(lat1, lon1, lat2, lon2)
         val bearing = GeoUtils.bearingDegrees(lat1, lon1, lat2, lon2)
         val mins = GeoUtils.walkingMinutes(dist, s.walkingSpeedKmh.toDouble())
-        val e1 = s.elevA.toDoubleOrNull() ?: 0.0
-        val e2 = s.elevB.toDoubleOrNull() ?: 0.0
+        val e1 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.elevA) ?: 0.0
+        val e2 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.elevB) ?: 0.0
         val gain = (e2 - e1).coerceAtLeast(0.0)
         val nais = GeoUtils.naismithMinutes(dist, gain, s.walkingSpeedKmh.toDouble())
         _uiState.update {
@@ -504,8 +504,8 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun recomputeSlope() {
         val s = _uiState.value
-        val e1 = s.elevA.toDoubleOrNull()
-        val e2 = s.elevB.toDoubleOrNull()
+        val e1 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.elevA)
+        val e2 = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(s.elevB)
         val dist = s.estimatedDistanceM
         if (e1 == null || e2 == null || dist == null || dist < 1.0) {
             _uiState.update { it.copy(slopePercent = null, slopeDegrees = null) }
@@ -518,7 +518,7 @@ class ToolsViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun convert(value: String, from: String) {
-        val v = value.toDoubleOrNull()
+        val v = com.peaks.tracker.data.util.NumberParsing.parseDoubleOrNull(value)
         val result = if (v == null) {
             ""
         } else when (from) {

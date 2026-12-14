@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import android.Manifest
 import android.content.pm.PackageManager
@@ -57,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -258,7 +259,7 @@ fun OfflineMapsPage(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) })
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -860,7 +861,7 @@ private fun DownloadProgressPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            AppStrings.get(R.string.t_c2fdcbbef004),
+                            AppStrings.get(R.string.t_c2fdcbbef004, name),
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFF00897B),
                             style = MaterialTheme.typography.titleMedium
@@ -1224,7 +1225,7 @@ private fun TileDownloadCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .horizontalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MapTileSources.SELECTABLE_STYLES.forEach { source ->

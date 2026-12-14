@@ -608,7 +608,7 @@ fun HeartRatePage(modifier: Modifier = Modifier) {
         }
         if (measuring) {
             Text(
-                AppStrings.get(R.string.t_a1fd7a053e3e),
+                AppStrings.get(R.string.t_a1fd7a053e3e, progressSec, measureDurationSec),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )

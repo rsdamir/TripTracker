@@ -1,9 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Exclude sensitive emergency contact data from cloud backup.
-  Theme and non-PII prefs may still be backed up.
+  Phase 4 privacy: cloud backup must not carry the location database,
+  auth tokens, caches, offline packs, or track media. Only non-sensitive
+  app state (if any) is backed up.
 -->
 <full-backup-content>
+    <!-- Location database (tracks/waypoints) and its journals -->
+    <exclude domain="database" path="peaks_tracks.db" />
+    <exclude domain="database" path="peaks_tracks.db-wal" />
+    <exclude domain="database" path="peaks_tracks.db-shm" />
+    <exclude domain="database" path="peaks_tracks.db-journal" />
+    <!-- Preferences: SOS contacts, last map location, community JWT vault -->
     <exclude domain="sharedpref" path="peaks_prefs.xml" />
+    <exclude domain="sharedpref" path="peaks_secure_prefs.xml" />
     <exclude domain="sharedpref" path="tracks.xml" />
+    <!-- Offline map packs and tile caches (large, re-downloadable) -->
+    <exclude domain="file" path="offline_packs/" />
+    <exclude domain="file" path="offline_partial/" />
+    <exclude domain="file" path="tile_cache/" />
+    <!-- Track photos/videos, LAN share folder, osmdroid cache -->
+    <exclude domain="external" path="tracks_media/" />
+    <exclude domain="external" path="lan_share/" />
+    <exclude domain="external" path="osmdroid/" />
 </full-backup-content>

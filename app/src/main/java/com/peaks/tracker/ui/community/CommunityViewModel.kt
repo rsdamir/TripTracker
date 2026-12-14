@@ -327,7 +327,8 @@ class CommunityViewModel(application: Application) : AndroidViewModel(applicatio
         title: String,
         description: String,
         activity: String,
-        difficulty: String
+        difficulty: String,
+        visibility: String = com.peaks.tracker.data.util.PublishPrivacy.DEFAULT_VISIBILITY
     ) {
         viewModelScope.launch {
             if (!repo.isLoggedIn) {
@@ -340,7 +341,8 @@ class CommunityViewModel(application: Application) : AndroidViewModel(applicatio
                 title = title,
                 description = description,
                 activity = activity,
-                difficulty = difficulty
+                difficulty = difficulty,
+                visibility = visibility
             ).fold(
                 onSuccess = { t ->
                     _state.update {
