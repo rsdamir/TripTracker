@@ -35,8 +35,10 @@ jobs:
       # android-actions/setup-android@v3 failed on this repo's first CI run.
       - name: Install SDK platform 34
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -name sdkmanager -type f | head -n 1)"
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
@@ -87,4 +89,3 @@ jobs:
 
       - name: Run tests with coverage
         run: python -m pytest -q --cov=app --cov-report=term-missing
-        
