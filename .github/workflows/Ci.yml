@@ -49,8 +49,21 @@ jobs:
         continue-on-error: true
         run: ./gradlew --no-daemon lintDebug
 
+      # Debug builds use the release signing config with a debug-keystore
+      # fallback (~/.android/debug.keystore), which CI runners do not have.
+      - name: Generate debug keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -v -keystore ~/.android/debug.keystore             -storepass android -alias androiddebugkey -keypass android             -keyalg RSA -keysize 2048 -validity 10000             -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Assemble debug APK
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew --no-daemon assembleDebug --stacktrace 2>&1 | tee /tmp/assemble.log || {
+            echo "::error::Assemble failed. Last lines:"
+            tail -n 60 /tmp/assemble.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
 
       - name: Upload lint report
         if: always()
