@@ -57,6 +57,12 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        // Unit tests exercise pure logic that also logs via android.util.Log
+        // (e.g. TrackRecorder); return defaults instead of "not mocked".
+        unitTests.isReturnDefaultValues = true
+    }
+
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.12"
     }

@@ -8,8 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,10 +97,10 @@ class TrackRecorderTest {
         assertFalse(rec.start(Track(id = "other")))
         assertTrue(rec.start(track))
 
-        delay(100) // collector subscribed
+        fixes.subscriptionCount.first { it > 0 } // collector subscribed
         fixes.emit(status(35.7230, 51.3347, 950_000L))
         fixes.emit(status(35.7240, 51.3347, 960_000L))
-        delay(200)
+        rec.activeTrack.first { (it?.waypoints?.size ?: 0) >= 3 }
         assertEquals(3, rec.activeTrack.value?.waypoints?.size)
 
         last = status(35.7250, 51.3347, 970_000L)
@@ -128,9 +128,9 @@ class TrackRecorderTest {
 
         val resumed = rec.resumeIfNeeded()
         assertEquals("resumed", resumed?.id)
-        delay(100)
+        fixes.subscriptionCount.first { it > 0 }
         fixes.emit(status(35.7230, 51.3347, 950_000L))
-        delay(200)
+        rec.activeTrack.first { (it?.waypoints?.size ?: 0) >= 2 }
         assertEquals(2, rec.activeTrack.value?.waypoints?.size)
 
         // A fresh recorder over the same store (another process death)
