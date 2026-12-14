@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -218,5 +220,5 @@ dependencies {
 // A hung unit test must fail fast with a clear timeout instead of
 // burning the whole CI job (observed: ~20 min in the Unit tests step).
 tasks.withType<Test>().configureEach {
-    timeout.set(java.time.Duration.ofMinutes(5))
+    timeout.set(Duration.ofMinutes(5))
 }
