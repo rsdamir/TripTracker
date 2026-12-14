@@ -34,12 +34,12 @@ import org.junit.runner.RunWith
 /**
  * Instrumented tests for the tracking flow architecture.
  *
- * Current architecture: [MapViewModel] is the single writer of the active track
- * (it creates it in startTracking() and appends waypoints). The foreground
- * [TrackingLocationService] only keeps the shared location stream subscribed so
- * the multi-provider stack stays alive under Doze/OEM limits, and its
- * notification "Stop" action finalizes the active track even when the map UI is
- * gone. These tests verify exactly that contract.
+ * Current architecture: [com.peaks.tracker.data.location.TrackRecorder]
+ * (held by AppContainer) is the single writer of the active track. The
+ * foreground [TrackingLocationService] drives it — resuming the stored
+ * recording on (re)start so process death does not silently stop waypoint
+ * appends — and its notification "Stop" finalizes through the recorder.
+ * MapViewModel only observes the recorder's live snapshot.
  */
 @RunWith(AndroidJUnit4::class)
 class TrackingFlowTest {
@@ -58,25 +58,21 @@ class TrackingFlowTest {
 
     @After
     fun tearDown() {
-        runBlocking { trackRepository.clearAllForTest() }
+        runBlocking {
+            app.container.trackRecorder.stop()
+            trackRepository.clearAllForTest()
+        }
         TrackingLocationService.stop(context)
     }
 
     @Test
-    fun foregroundService_start_keepsForegroundSubscribed_withoutWritingActiveTrack() = runBlocking {
-        // Start tracking via the FGS alone (as MapViewModel.startTracking does).
+    fun foregroundService_start_withoutActiveTrack_stopsItself() = runBlocking {
+        // FGS start with nothing recording (stale START_STICKY restart): it
+        // must not invent a track and must not hold the notification forever.
         TrackingLocationService.start(context)
-
-        // The service must come up as a foreground service (startForeground ran).
-        awaitCondition(WAIT_MS) {
-            activeNotifications().any { it.id == TrackingLocationService.NOTIF_ID }
-        }
-
-        // Give any (incorrect) service-side writer a chance to run, then assert the
-        // service really is not a writer: MapViewModel owns the active track.
         delay(800)
         assertThat(
-            "Active track must be null right after FGS start (single writer = MapViewModel)",
+            "FGS start must not create an active track",
             trackRepository.getActiveTrack(),
             nullValue()
         )
@@ -84,14 +80,6 @@ class TrackingFlowTest {
             "Starting the FGS must not create completed tracks",
             trackRepository.getAllTracks().isEmpty()
         )
-
-        // Service is genuinely running: stopping it reports success.
-        val stopped = context.stopService(
-            Intent(context, TrackingLocationService::class.java)
-        )
-        assertTrue("Service should be running after start", stopped)
-
-        // And the foreground notification goes away once stopped.
         awaitCondition(WAIT_MS) {
             activeNotifications().none { it.id == TrackingLocationService.NOTIF_ID }
         }
@@ -99,7 +87,7 @@ class TrackingFlowTest {
 
     @Test
     fun notificationStop_finalizesActiveTrack() = runBlocking {
-        // Simulate MapViewModel (the single writer) having created the active track.
+        // Simulate a recording persisted before process death (recorder not resumed).
         val startMs = System.currentTimeMillis() - 100_000
         val active = Track(
             id = "flow-active-${System.currentTimeMillis()}",
@@ -141,6 +129,33 @@ class TrackingFlowTest {
         assertTrue("endTime must be after startTime", completed.endTime!! >= completed.startTime)
         assertTrue("waypoints must be preserved", completed.waypoints.size >= active.waypoints.size)
         assertFalse("name must not be blank", completed.name.isBlank())
+    }
+
+    @Test
+    fun foregroundService_start_resumesStoredRecording() = runBlocking {
+        // Recording persisted, then the process died: recorder is empty.
+        val startMs = System.currentTimeMillis() - 100_000
+        val active = Track(
+            id = "flow-resume-${System.currentTimeMillis()}",
+            name = "Flow Resume",
+            waypoints = listOf(
+                Waypoint(35.7219, 51.3347, 1200.0, timestamp = startMs)
+            ),
+            startTime = startMs,
+            endTime = null
+        )
+        trackRepository.saveActiveTrack(active)
+        assertThat(app.container.trackRecorder.activeTrack.value, nullValue())
+
+        // Service (re)start must resume appending ownership of that track.
+        TrackingLocationService.start(context)
+        awaitCondition(WAIT_MS) {
+            app.container.trackRecorder.activeTrack.value?.id == active.id
+        }
+        awaitCondition(WAIT_MS) {
+            activeNotifications().any { it.id == TrackingLocationService.NOTIF_ID }
+        }
+        assertTrue(app.container.trackRecorder.isRecording)
     }
 
     @Test

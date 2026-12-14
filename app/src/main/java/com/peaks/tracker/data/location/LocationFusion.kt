@@ -301,8 +301,8 @@ object NavNearest {
 }
 
 /**
- * Notification-Stop snapshot choice. MapViewModel is the single waypoint writer
- * and publishes the live track on every append; Room is throttled to ~5s.
+ * Snapshot choice for finalizing: prefer the recorder's live track (every
+ * append) over Room (throttled ~5s). Kept for tests/callers that hold both.
  */
 fun selectTrackToFinalize(liveActive: Track?, roomActive: Track?): Track? =
     liveActive ?: roomActive

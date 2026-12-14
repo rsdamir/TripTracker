@@ -84,9 +84,8 @@ class TrackRepository(
         )
 
     /**
-     * Persist the in-progress recording. MapViewModel is the sole waypoint
-     * writer (throttled ~5s); FGS notification Stop only completes/clears, it
-     * does not append during recording.
+     * Persist the in-progress recording. TrackRecorder is the sole waypoint
+     * writer (throttled ~5s), driven by the foreground service.
      *
      * Saving a track clears any other active row in the same transaction,
      * enforcing the single-active-track invariant; the displaced track stays
@@ -94,7 +93,7 @@ class TrackRepository(
      *
      * `null` only clears the active flag. It never deletes a track or its
      * waypoint rows, so calling it right after [saveTrack] completes a
-     * recording (the FGS finalize sequence) cannot remove or duplicate the
+     * recording (the recorder finalize sequence) cannot remove or duplicate the
      * just-completed track.
      */
     suspend fun saveActiveTrack(track: Track?) {

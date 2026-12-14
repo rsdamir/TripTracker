@@ -2,6 +2,8 @@ package com.peaks.tracker.di
 
 import android.content.Context
 import com.peaks.tracker.data.location.LocationService
+import com.peaks.tracker.data.location.TrackRecorder
+import com.peaks.tracker.data.location.TrackStore
 import com.peaks.tracker.data.map.OfflineMapManager
 import com.peaks.tracker.data.network.NetworkMonitor
 import com.peaks.tracker.data.repository.CommunityRepository
@@ -15,7 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import org.osmdroid.views.MapView
@@ -47,12 +49,29 @@ class AppContainer(context: Context) {
     val compassSensor: CompassSensor by lazy { CompassSensor(appContext) }
 
     /**
-     * Freshest in-memory active recording. [com.peaks.tracker.ui.map.MapViewModel]
-     * is the only waypoint writer and publishes here on every append; Room is
-     * throttled to ~5s so notification-shade Stop must read this first.
-     * Empty after process death — the FGS falls back to Room.
+     * Recording engine, independent of any UI. The foreground service drives
+     * it (start/resume/stop) so recording survives UI teardown and process
+     * death; MapViewModel only observes [TrackRecorder.activeTrack].
      */
-    val liveActiveTrack = MutableStateFlow<Track?>(null)
+    val trackRecorder: TrackRecorder by lazy {
+        TrackRecorder(
+            locationUpdates = { locationService.getLocationUpdates(1_000L) },
+            lastStatus = { locationService.getLastStatus() },
+            store = object : TrackStore {
+                override suspend fun saveActive(track: Track?) =
+                    trackRepository.saveActiveTrack(track)
+
+                override suspend fun saveCompleted(track: Track) =
+                    trackRepository.saveTrack(track)
+
+                override suspend fun getActive(): Track? =
+                    trackRepository.getActiveTrack()
+            }
+        )
+    }
+
+    /** Freshest in-memory active recording (the recorder's live snapshot). */
+    val liveActiveTrack: StateFlow<Track?> get() = trackRecorder.activeTrack
 
     /**
      * Emitted when the tracking FGS notification "Stop" finalizes a recording

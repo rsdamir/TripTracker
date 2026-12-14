@@ -19,23 +19,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** 
+/**
  * Foreground location service while a hike track is being recorded.
  *
- * Keeps the process eligible for continuous multi-provider location under Doze / OEM limits.
- * Uses the shared [LocationService] from [AppContainer] (same stack as the map).
- * Waypoint appends still flow through [com.peaks.tracker.ui.map.MapViewModel]
- * (the single writer). This service must not append to the active track while
- * recording — it only holds the location stream and finalizes on notification Stop.
- * Stop prefers [com.peaks.tracker.di.AppContainer.liveActiveTrack] (in-memory,
- * every GPS append) over Room (throttled ~5s), then falls back to Room if the
- * holder is empty (process death / ViewModel never published).
+ * Owns recording through [TrackRecorder] (held by AppContainer): on every
+ * start — including a START_STICKY restart after process death, where the
+ * intent is null — it asks the recorder to resume the stored active track,
+ * so waypoints keep appending with no UI alive. Notification "Stop"
+ * finalizes through the recorder as well.
  */
 class TrackingLocationService : Service() {
 
@@ -49,10 +44,9 @@ class TrackingLocationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (ACTION_STOP == intent?.action) {
-            // Finalize the active track before stopping, so "Stop" in the shade truly
-            // ends recording (saves the completed track + clears the active one) even
-            // when the map ViewModel is not alive. Runs on the service scope, which is
-            // only cancelled in onDestroy (i.e. after stopSelfSafely() here completes).
+            // Finalize before stopping, so "Stop" in the shade truly ends
+            // recording even when no UI is alive. Runs on the service scope,
+            // cancelled only in onDestroy after stopSelfSafely().
             scope.launch {
                 try {
                     finalizeActiveTrackFromNotification()
@@ -64,74 +58,51 @@ class TrackingLocationService : Service() {
         }
         ensureChannel()
         startForeground(NOTIF_ID, buildNotification("GPS warming up…"))
-        locationJob = scope.launch {
-            try {
-                val container = PeaksApplication.from(this@TrackingLocationService).container
-                val locService = container.locationService
-                val statusFlow = locService.statusFlow
-
-                _isTracking.set(true)
-
-                // Stay subscribed to the shared multi-provider stream so the location
-                // stack keeps running under Doze / OEM limits even while the map UI
-                // is gone. Waypoint recording is owned by MapViewModel — the single
-                // writer for the active track. Appending here as well caused lost
-                // updates: both components did read-modify-write on the same Room row
-                // (INSERT .. REPLACE), so one writer's points were silently dropped.
-                statusFlow.collect { }
-            } catch (e: Exception) {
-                Log.w(TAG, "location hold failed: ${e.message}")
+        _isTracking.set(true)
+        if (locationJob?.isActive != true) {
+            locationJob = scope.launch {
+                try {
+                    val container = PeaksApplication.from(this@TrackingLocationService).container
+                    // Resume (or keep) recording: after process death this
+                    // reloads the active track from Room and reattaches the
+                    // location collector; with UI alive it is a no-op.
+                    val resumed = container.trackRecorder.resumeIfNeeded()
+                    _trackingId.set(resumed?.id)
+                    if (resumed == null) {
+                        // Started with nothing to record (stale restart):
+                        // do not hold a foreground notification forever.
+                        Log.i(TAG, "no active track to resume; stopping")
+                        stopSelfSafely()
+                        return@launch
+                    }
+                    // Keep the shade notification honest about progress.
+                    container.trackRecorder.activeTrack.collect { track ->
+                        if (track != null) {
+                            _trackingId.set(track.id)
+                            val km = track.distance / 1000.0
+                            val text = String.format(
+                                Locale.US, "%.2f km · %d points", km, track.waypoints.size
+                            )
+                            val nm = getSystemService(NotificationManager::class.java)
+                            nm?.notify(NOTIF_ID, buildNotification(text))
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "recording resume failed: ${e.message}")
+                }
             }
         }
-
         return START_STICKY
     }
 
-    /**
-     * Complete + clear active track so "Stop" in the shade really ends recording.
-     * Reads the ViewModel's live snapshot first (covers the unsaved ~5s window),
-     * then Room. Optionally appends a last GPS fix onto that snapshot.
-     */
+    /** Complete + clear the active track via the recorder (single writer). */
     private suspend fun finalizeActiveTrackFromNotification() {
         try {
             val container = PeaksApplication.from(this).container
-            val repo = container.trackRepository
-            val locService = container.locationService
-            val active = selectTrackToFinalize(
-                liveActive = container.liveActiveTrack.value,
-                roomActive = repo.getActiveTrack()
-            )
-            if (active != null) {
-                // Last-known fix must NOT abort finalization if missing.
-                val lastLoc = locService.getLastStatus()
-                val withLastFix = if (lastLoc != null && lastLoc.hasFix) {
-                    appendNewerFix(
-                        track = active,
-                        lat = lastLoc.lat,
-                        lon = lastLoc.lon,
-                        elevation = lastLoc.altitude,
-                        source = lastLoc.provider,
-                        timeMs = lastLoc.timeMs
-                    )
-                } else {
-                    active
-                }
-                val fallbackName =
-                    "Track ${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(withLastFix.startTime))}"
-                val completed = withLastFix.copy(
-                    endTime = System.currentTimeMillis(),
-                    name = withLastFix.peakName?.takeIf { it.isNotBlank() }
-                        ?: withLastFix.name.takeIf { it.isNotBlank() }
-                        ?: fallbackName
-                )
-                repo.saveTrack(completed)
-                repo.saveActiveTrack(null)
-                container.liveActiveTrack.value = null
-                Log.i(TAG, "notification stop finalized track ${completed.id}")
-            } else {
-                repo.saveActiveTrack(null)
-                container.liveActiveTrack.value = null
-            }
+            val completed = container.trackRecorder.stop()
+            _isTracking.set(false)
+            _trackingId.set(null)
+            Log.i(TAG, "notification stop finalized track ${completed?.id}")
             container.notifyTrackingStopped()
         } catch (e: Exception) {
             Log.e(TAG, "finalizeActiveTrack failed", e)
@@ -216,7 +187,7 @@ class TrackingLocationService : Service() {
         }
 
         /**
-         * Stop FGS after the caller already finalized the track (MapViewModel.stopTracking).
+         * Stop FGS after the caller already finalized the track (recorder stop via UI).
          * Does **not** re-finalize — use notification [ACTION_STOP] for shade "Stop".
          */
         fun stop(context: Context) {

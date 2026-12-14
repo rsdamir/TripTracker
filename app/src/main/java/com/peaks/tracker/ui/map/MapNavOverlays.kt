@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.DirectionsBike
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Map
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.peaks.tracker.R
+import com.peaks.tracker.data.map.OFFLINE_BASE_INDEX
 import com.peaks.tracker.data.model.GeoPoint2
 
 /** Basemap chips: icon + index into MapLibreMapScreen's BASE_LAYER_IDS. */
@@ -88,6 +90,7 @@ fun MapNavOverlays(
     gps: MapGpsHudState,
     uiState: MapUiState,
     baseIndex: Int,
+    offlineAvailable: Boolean = false,
     onSwitchBasemap: (Int) -> Unit,
     onRouteToHere: (Double, Double) -> Unit,
     onCloseTap: () -> Unit,
@@ -99,6 +102,7 @@ fun MapNavOverlays(
             mapViewModel = mapViewModel,
             uiState = uiState,
             baseIndex = baseIndex,
+            offlineAvailable = offlineAvailable,
             onSwitchBasemap = onSwitchBasemap,
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -143,6 +147,7 @@ private fun MapTopControls(
     mapViewModel: MapViewModel,
     uiState: MapUiState,
     baseIndex: Int,
+    offlineAvailable: Boolean,
     onSwitchBasemap: (Int) -> Unit,
     modifier: Modifier
 ) {
@@ -166,7 +171,12 @@ private fun MapTopControls(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                BASEMAP_CHOICES.forEach { (icon, idx) ->
+                val choices = if (offlineAvailable) {
+                    BASEMAP_CHOICES + (Icons.Filled.Download to OFFLINE_BASE_INDEX)
+                } else {
+                    BASEMAP_CHOICES
+                }
+                choices.forEach { (icon, idx) ->
                     FilterChip(
                         selected = baseIndex == idx,
                         onClick = { onSwitchBasemap(idx) },

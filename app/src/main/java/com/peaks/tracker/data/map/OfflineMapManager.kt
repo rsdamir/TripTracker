@@ -613,7 +613,9 @@ class OfflineMapManager(
                     // (user can still turn it off and pick topo/street online styles).
                     try {
                         val prefs = com.peaks.tracker.data.util.PrefsManager(context)
-                        if (isOfflineRenderableInstalled) {
+                        // Only MBTiles renders on the MapLibre map; a
+                        // mapsforge .map pack must not flip the basemap.
+                        if (isMbtilesInstalled) {
                             prefs.preferOfflineMbtiles = true
                             Log.i(TAG, "preferOfflineMbtiles=true after install")
                         }
@@ -940,6 +942,47 @@ class OfflineMapManager(
                 f.extension.equals("mbtiles", true) &&
                 f.length() >= CountryMapPack.MIN_VALID_MBTILES_BYTES
         } == true
+
+    /**
+     * Downloaded MBTiles packs the MapLibre map renders as its offline
+     * basemap (largest first), with zoom range from pack metadata when
+     * readable. Mapsforge `.map` packs are excluded — MapLibre has no
+     * renderer for them.
+     */
+    val mbtilesPacks: List<OfflinePack>
+        get() {
+            val files = countryPacksDir.listFiles()
+                ?.filter { it.isFile }
+                ?.map { it to it.length() }
+                ?: emptyList()
+            return selectOfflinePacks(files).map { file ->
+                val (minZoom, maxZoom) = readMbtilesZoomRange(file)
+                OfflinePack(file, minZoom, maxZoom)
+            }
+        }
+
+    private fun readMbtilesZoomRange(file: File): Pair<Int, Int> {
+        var minZoom = 0
+        var maxZoom = 17
+        try {
+            SQLiteDatabase.openDatabase(
+                file.absolutePath, null, SQLiteDatabase.OPEN_READONLY
+            ).use { db ->
+                db.rawQuery(
+                    "SELECT name, value FROM metadata WHERE name IN ('minzoom','maxzoom')",
+                    null
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        val value = c.getString(1)?.toIntOrNull() ?: continue
+                        if (c.getString(0) == "minzoom") minZoom = value else maxZoom = value
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "mbtiles metadata unreadable for ${file.name}: ${e.message}")
+        }
+        return minZoom.coerceIn(0, 22) to maxZoom.coerceIn(minZoom, 22)
+    }
 
     /** True when OpenAndroMaps / mapsforge .map file(s) are installed. */
     val isMapsforgeInstalled: Boolean
