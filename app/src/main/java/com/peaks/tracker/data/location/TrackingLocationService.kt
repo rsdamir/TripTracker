@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -57,7 +58,17 @@ class TrackingLocationService : Service() {
             return START_NOT_STICKY
         }
         ensureChannel()
-        startForeground(NOTIF_ID, buildNotification("GPS warming up…"))
+        // Explicit FGS type (required to be declared for targetSdk 34+;
+        // passing it here keeps the location type unambiguous on Android 15/16).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                NOTIF_ID,
+                buildNotification("GPS warming up…"),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            )
+        } else {
+            startForeground(NOTIF_ID, buildNotification("GPS warming up…"))
+        }
         _isTracking.set(true)
         if (locationJob?.isActive != true) {
             locationJob = scope.launch {

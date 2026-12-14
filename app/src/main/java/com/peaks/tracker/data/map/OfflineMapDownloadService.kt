@@ -34,6 +34,14 @@ class OfflineMapDownloadService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    // Android 15+ caps dataSync foreground services (~6h/day). Stop cleanly
+    // when the system calls time instead of being killed mid-download;
+    // downloads are resumable, so the user can restart them from the UI.
+    override fun onTimeout(startId: Int) {
+        Log.w(TAG, "dataSync FGS timeout reached; stopping download service")
+        stopSelfSafely()
+    }
+
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
